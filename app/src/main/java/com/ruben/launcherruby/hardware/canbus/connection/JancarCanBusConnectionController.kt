@@ -52,7 +52,7 @@ internal class JancarCanBusConnectionController(
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != ACTION_CANBUS_SERVICE_START) return
             onDiagnostic("CANBUS_SERVICE_START_BROADCAST received")
-            rebind()
+            scope.launch { rebind() }
         }
     }
 

@@ -43,11 +43,11 @@ internal class JancarMediaConnectionController(
     private var pollJob: Job? = null
     private var readyBinder: IBinder? = null
     private var registrationJob: Job? = null
-    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
-        if (!scope.isActive || !powerAwake) return@onMainThread
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(scope = scope) {
+        if (!scope.isActive || !powerAwake) return@onScope
         synchronized(serviceBindingLock) {
             val targetContext = synchronized(binderLock) {
-                if (!powerAwake) return@onMainThread
+                if (!powerAwake) return@onScope
                 val current = binder?.takeIf { it.isBinderAlive }
                 if (current != null) {
                     registerCallback(current)
@@ -103,16 +103,18 @@ internal class JancarMediaConnectionController(
         }
 
         private fun releaseBinding(event: String) {
-            synchronized(serviceBindingLock) {
-                val (contextToUnbind, detached) = synchronized(binderLock) {
-                    if (!bound) return
-                    val ctx = appContext
-                    bound = false
-                    ctx to disconnectLocked(event)
+            scope.launch {
+                synchronized(serviceBindingLock) {
+                    val (contextToUnbind, detached) = synchronized(binderLock) {
+                        if (!bound) return@launch
+                        val ctx = appContext
+                        bound = false
+                        ctx to disconnectLocked(event)
+                    }
+                    unlink(detached)
+                    runCatching { contextToUnbind?.unbindService(connection) }
+                    reconnect.schedule()
                 }
-                unlink(detached)
-                runCatching { contextToUnbind?.unbindService(connection) }
-                reconnect.schedule()
             }
         }
     }

@@ -1,12 +1,49 @@
 package com.ruben.launcherruby.hardware.canbus.state
 
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
+import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient.CarServiceState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CanBroadcastTelemetryReducerTest {
+    @Test
+    fun freshRpmDoesNotKeepOldIcarSignalsAliveOrExpireTheirReplacements() {
+        val sample = CarServiceState(
+            doorMask = 4, lastDoorAtMs = 10_000L,
+            headLightOn = true, lastHeadLightAtMs = 10_001L,
+            outsideTempRaw = 124 shl 8, lastOutsideTempAtMs = 9_000L
+        )
+        val initial = requireNotNull(IcarTelemetryReducer.reduce(CarState(), sample)).state
+        assertEquals(24, initial.temperaturaExterior)
+        assertEquals(4, initial.doorMask)
+        fun tick(state: CarState, now: Long) = CarTelemetryStateReducer.applyTimeouts(
+            CanBroadcastTelemetryReducer.reduceCarInfo(state, FakeExtras("engineRpm" to 2100)),
+            CarTelemetryManager.SOURCE_AUTO, now,
+            CarTelemetryStateReducer.TelemetryClocks(now, now, now), timeoutMs = 10_000L
+        )
+        val current = tick(initial, 20_000L)
+        assertEquals(2100, current.rpm)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, current.temperaturaExterior)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, current.doorMask)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, current.puertaAbierta)
+        assertEquals(1, current.lucesEncendidas)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, tick(current, 20_001L).lucesEncendidas)
+
+        val replaced = CanBroadcastTelemetryReducer.reduceCarInfo(
+            initial, FakeExtras("headlight" to false, "door_all" to false, "exterior_temp" to 18)
+        )
+        val after = tick(replaced, 20_001L)
+        assertEquals(0, after.puertaAbierta)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, after.doorMask)
+        assertEquals(0, after.lucesEncendidas)
+        assertEquals(18, after.temperaturaExterior)
+        val hvac = CanBroadcastTelemetryReducer.reduceHvac(initial, FakeExtras("exterior_temp" to 17))
+        assertEquals(17, tick(hvac, 20_001L).temperaturaExterior)
+    }
+
     @Test
     fun carInfoMapsAliasesAndSupportedValueTypes() {
         val reduced = CanBroadcastTelemetryReducer.reduceCarInfo(

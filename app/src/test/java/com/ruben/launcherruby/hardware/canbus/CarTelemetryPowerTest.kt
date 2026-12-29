@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState
+import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient.CarServiceState
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
 import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 import com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory
@@ -36,6 +37,32 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CarTelemetryPowerTest {
+    @Test fun freshHeadlightCannotResurrectExpiredDoorOrTemperature() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar()
+            runCurrent()
+            advanceTimeBy(10_000L)
+            val sample = CarServiceState(connected = true, lastSampleAtMs = 20_000L,
+                headLightOn = false, lastHeadLightAtMs = 20_000L,
+                doorMask = 7, lastDoorAtMs = 10_000L,
+                outsideTempRaw = 0x7840, lastOutsideTempAtMs = 10_000L)
+            f.manager.onCarServiceState(sample)
+            advanceTimeBy(40L)
+            runCurrent()
+            assertEquals(0, f.manager.state.value.lucesEncendidas)
+            assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.doorMask)
+            assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.temperaturaExterior)
+            assertFalse(f.manager.state.value.canTimedOut)
+
+            advanceTimeBy(10_000L)
+            f.manager.onCarServiceState(sample.copy(lastSampleAtMs = 30_040L, accOn = true))
+            f.manager.onWatchdogTick(30_040L)
+            advanceTimeBy(40L)
+            runCurrent()
+            assertTrue(f.manager.state.value.canTimedOut)
+        }
+    }
+
     @Test fun climateSetpointNeedsAConnectedSampleFromTheCurrentPowerSession() = runTest {
         Fixture(this).use { f ->
             f.manager.registrar()
@@ -63,6 +90,27 @@ class CarTelemetryPowerTest {
         }
     }
 
+    @Test fun newRpmDoesNotExtendIcarIndicatorLifetime() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar()
+            runCurrent()
+            val lights = CarServiceState(
+                connected = true, lastSampleAtMs = 10_000L,
+                lightMask = CarTelemetryManager.LIGHT_MASK_RIGHT, lastLightAtMs = 10_000L
+            )
+            f.manager.onCarServiceState(lights)
+            advanceTimeBy(40L)
+            runCurrent()
+            assertEquals(CarTelemetryManager.LIGHT_MASK_RIGHT, f.manager.state.value.lightMask)
+            advanceTimeBy(10_000L)
+            f.manager.onCarServiceState(lights.copy(lastSampleAtMs = 20_040L, rpm = 1500, lastRpmAtMs = 20_040L))
+            advanceTimeBy(40L)
+            runCurrent()
+            assertEquals(1500, f.manager.state.value.rpm)
+            assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.lightMask)
+        }
+    }
+
     @Test fun lightsUpdateWithoutDashboardAndExpireIndependently() = runTest {
         Fixture(this).use { f ->
             val native = nativeStateFlow()
@@ -82,6 +130,35 @@ class CarTelemetryPowerTest {
             } finally { native.value = original }
         }
     }
+    @Test fun normalWakePreservesPostWakeInitialReadingsAlreadyStampedAfterSleep() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar(); runCurrent()
+            f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 2L)
+            runCurrent()
+            advanceTimeBy(100)
+            // Simulate wakeProbe writing a fresh post-sleep reading before onPowerChanged(true) runs.
+            val postWake = NativeCanState(
+                connected = true, lastDashboardAtMs = 10_100L,
+                coolantTemp = 82, lastCoolantAtMs = 10_100L,
+                ambientTemp = 19, lastAmbientAtMs = 10_100L
+            )
+            val native = nativeStateFlow()
+            val saved = native.value
+            try {
+                native.value = postWake
+                advanceTimeBy(100)
+                f.power.value = f.power.value.copy(powerAwake = true, powerRevision = 2L)
+                runCurrent()
+                f.manager.onNativeCanState(postWake)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(82, f.manager.state.value.coolantTemp)
+                assertEquals(19, f.manager.state.value.temperaturaExterior)
+            } finally {
+                native.value = saved
+            }
+        }
+    }
+
     @Test fun delayedNativeCallbackFromBeforeSleepCannotReenterTheNewSession() = runTest {
         Fixture(this).use { f ->
             f.manager.registrar(); runCurrent()

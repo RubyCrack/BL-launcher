@@ -68,11 +68,11 @@ internal class DiagnosticSessionAdmission(
     fun stop(command: (Long) -> Unit): Long? =
         stopWithDropped { token, _ -> command(token) }
 
-    fun stop(command: (Long, Long) -> Unit): Long? = stopWithDropped(command)
+    fun stop(command: (Long, Long) -> Unit): Long? = stopWithDropped(command = command)
 
     /** Stops the current generation and reports drops that were not reported by a later log. */
-    fun stopWithDropped(command: (Long, Long) -> Unit): Long? = synchronized(lock) {
-        if (!accepting) return@synchronized null
+    fun stopWithDropped(expectedToken: Long? = null, command: (Long, Long) -> Unit): Long? = synchronized(lock) {
+        if (!accepting || (expectedToken != null && generation != expectedToken)) return@synchronized null
 
         val token = generation
         accepting = false
@@ -112,40 +112,43 @@ internal class DiagnosticSessionAdmission(
     fun log(event: String, command: (Long, String, Long) -> Unit): Boolean =
         log(event, expectedToken = null, command)
 
-    fun log(event: String, expectedToken: Long?, command: (Long, String, Long) -> Unit): Boolean = synchronized(lock) {
-        if (!accepting || (expectedToken != null && generation != expectedToken)) return@synchronized false
+    fun log(event: String, expectedToken: Long?, command: (Long, String, Long) -> Unit): Boolean {
+        if (!accepting || (expectedToken != null && generation != expectedToken)) return false
+        return synchronized(lock) {
+            if (!accepting || (expectedToken != null && generation != expectedToken)) return@synchronized false
 
-        val token = generation
-        val generationState = generationStates.getOrPut(token) { GenerationState() }
-        if (pendingEventsTotal >= maxPendingEvents) {
-            generationState.droppedEvents++
-            generationState.droppedTotal++
-            return@synchronized false
-        }
+            val token = generation
+            val generationState = generationStates.getOrPut(token) { GenerationState() }
+            if (pendingEventsTotal >= maxPendingEvents) {
+                generationState.droppedEvents++
+                generationState.droppedTotal++
+                return@synchronized false
+            }
 
-        val droppedEvents = generationState.droppedEvents
-        generationState.droppedEvents = 0L
-        generationState.pendingEvents++
-        pendingEventsTotal++
-        generationState.admitted++
-        generationState.highWater = maxOf(generationState.highWater, pendingEventsTotal)
-        try {
-            enqueue(
-                Runnable {
-                    try {
-                        command(token, event, droppedEvents)
-                    } finally {
-                        completeLog(token)
+            val droppedEvents = generationState.droppedEvents
+            generationState.droppedEvents = 0L
+            generationState.pendingEvents++
+            pendingEventsTotal++
+            generationState.admitted++
+            generationState.highWater = maxOf(generationState.highWater, pendingEventsTotal)
+            try {
+                enqueue(
+                    Runnable {
+                        try {
+                            command(token, event, droppedEvents)
+                        } finally {
+                            completeLog(token)
+                        }
                     }
-                }
-            )
-            true
-        } catch (error: Throwable) {
-            generationState.pendingEvents--
-            generationState.admitted--
-            pendingEventsTotal--
-            generationState.droppedEvents += droppedEvents
-            throw error
+                )
+                true
+            } catch (error: Throwable) {
+                generationState.pendingEvents--
+                generationState.admitted--
+                pendingEventsTotal--
+                generationState.droppedEvents += droppedEvents
+                throw error
+            }
         }
     }
 

@@ -24,13 +24,13 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class JancarBluetoothGenerationTest {
-    @Test fun wakeAndServiceLossRejectOldA2dpMetadataAndCallsEvenWithTheSameBinder() {
+    @Test fun wakeReusesHealthyListenerAndRejectsRetiredServicesEvenWithTheSameBinder() {
         val client = JancarBluetoothClient
         val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
         assumeTrue("Do not replace a real OEM connection", field("serviceBinder").get(client) == null)
         val saved = listOf("serviceBinder", "listenerReady", "bound", "appContext", "callback",
-            "callbackGeneration", "deathRecipient", "powerAwake", "powerRevision")
+            "callbackGeneration", "deathRecipient", "powerAwake", "wakeReady", "powerRevision")
             .associate { name -> field(name) to field(name).get(client) }
         @Suppress("UNCHECKED_CAST")
         val snapshot = field("_snapshot").get(client) as MutableStateFlow<JancarBluetoothClient.BtSnapshot>
@@ -86,16 +86,33 @@ class JancarBluetoothGenerationTest {
             }
             val beforeSleep = connect()
             emit(beforeSleep, "Before ACC OFF")
-            val afterWake = register {
-                client.setPowerAwake(context, false)
-                client.setPowerAwake(context, true)
-            }
-            assertSame(service, field("serviceBinder").get(client))
-            emit(beforeSleep, "Late after ACC ON")
+            main { client.setPowerAwake(context, false) }
+            emit(beforeSleep, "Late during ACC OFF")
             assertFalse(snapshot.value.isCallActive)
             assertEquals("", snapshot.value.musicTitle)
-            emit(afterWake, "Current after ACC ON")
+            main { client.setPowerAwake(context, true) }
+            runBlocking { withTimeout(3_000) { (field("wakeProbe").get(client) as Job).join() } }
+            assertSame(service, field("serviceBinder").get(client))
+            assertSame(beforeSleep, callbacks.single())
+            assertTrue(client.isStartupReady)
+            emit(beforeSleep, "Current after ACC ON")
             assertEquals("Current after ACC ON", snapshot.value.musicTitle)
+            assertTrue(snapshot.value.isCallActive)
+
+            // The service was lost while suspended. The replacement does not run the old wake probe.
+            main {
+                client.setPowerAwake(context, false)
+                connection.onServiceDisconnected(component)
+                field("appContext").set(client, null)
+                client.setPowerAwake(context, true)
+                field("appContext").set(client, context)
+            }
+            val replacement = connect()
+            emit(beforeSleep, "Late after replacement")
+            assertFalse(snapshot.value.isCallActive)
+            assertTrue(client.isStartupReady)
+            emit(replacement, "Replacement")
+            assertEquals("Replacement", snapshot.value.musicTitle)
             assertTrue(snapshot.value.isCallActive)
 
             for (loss in 0..2) {

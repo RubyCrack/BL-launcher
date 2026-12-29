@@ -6,6 +6,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.JancarStatusDiagnostic
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asBatteryVoltageLogValue
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asDiagnosticLogValue
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
+import com.ruben.launcherruby.hardware.canbus.state.IcarTelemetryReducer
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
@@ -66,8 +67,15 @@ object JancarCarServiceClient {
         val lastSpeedAtMs: Long = 0L,
         val lastRpmAtMs: Long = 0L,
         val lastBatteryAtMs: Long = 0L,
+        val lastDoorAtMs: Long = 0L,
+        val lastLightAtMs: Long = 0L,
+        val lastHeadLightAtMs: Long = 0L,
+        val lastOutsideTempAtMs: Long = 0L,
         val lastEvent: String = "idle"
-    )
+    ) {
+        val lastBodyAtMs: Long
+            get() = maxOf(maxOf(lastDoorAtMs, lastLightAtMs), maxOf(lastHeadLightAtMs, lastOutsideTempAtMs))
+    }
 
     private class BinderDeadException : RuntimeException()
 
@@ -98,6 +106,7 @@ object JancarCarServiceClient {
     @Volatile private var metadataBinder: IBinder? = null
     @Volatile private var metadataReadAtMs = 0L
     private val bindingLock = Any()
+    private val serviceBindingLock = Any()
     private val snapshotLock = Any()
     private val stateLock = Any()
     private enum class Signal { SPEED, RPM, STEERING, BATTERY, DOOR, LIGHT, HEADLIGHT, OUTSIDE_TEMP, ACC, REVERSE }
@@ -113,13 +122,17 @@ object JancarCarServiceClient {
         },
         reconnect = {
             val context = appContext ?: return@onScope
-            synchronized(bindingLock) {
-                if (!powerAwake) return@onScope
-                if (bound) runCatching { context.unbindService(connection) }
-                bound = false
-                invalidateBinder()
+            synchronized(serviceBindingLock) {
+                val shouldUnbind = synchronized(bindingLock) {
+                    if (!powerAwake) return@onScope
+                    val hadBound = bound
+                    bound = false
+                    invalidateBinder()
+                    hadBound
+                }
+                if (shouldUnbind) runCatching { context.unbindService(connection) }
+                start(context)
             }
-            start(context)
         }
     )
     // ICarCallback.Stub que implementamos nosotros: el CarService transacta contra
@@ -165,7 +178,7 @@ object JancarCarServiceClient {
         }
     }
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_CONNECTED component=$name")
             val callback = synchronized(bindingLock) {
@@ -204,31 +217,47 @@ object JancarCarServiceClient {
             releaseDeadBinding("null_binding")
         }
 
-        private fun releaseDeadBinding(event: String): Unit = synchronized(bindingLock) {
-            generation.invalidate()
-            invalidateBinderLocked()
-            if (bound) {
-                runCatching { appContext?.unbindService(this) }
-                bound = false
+        private fun releaseDeadBinding(event: String) {
+            scope.launch {
+                synchronized(serviceBindingLock) {
+                    val shouldUnbind = synchronized(bindingLock) {
+                        generation.invalidate()
+                        invalidateBinderLocked()
+                        val hadBound = bound
+                        bound = false
+                        publishConnection(false, event)
+                        scheduleReconnect(event)
+                        hadBound
+                    }
+                    if (shouldUnbind) runCatching { appContext?.unbindService(connection) }
+                }
             }
-            publishConnection(false, event)
-            scheduleReconnect(event)
         }
     }
 
-    fun start(context: Context) = synchronized(bindingLock) {
+    fun start(context: Context) {
         val contextApp = context.applicationContext
-        appContext = contextApp
-        if (!powerAwake || bound) return@synchronized
-        val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
-        bound = runCatching {
-            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onFailure { error ->
-            CanBusDiagnosticLogger.log("ICAR_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
-        }.getOrDefault(false)
-        publishConnection(false, if (bound) "binding_requested" else "bind_failed")
-        CanBusDiagnosticLogger.log("ICAR_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
-        if (!bound) scheduleReconnect("bind_failed")
+        synchronized(serviceBindingLock) {
+            val shouldBind = synchronized(bindingLock) {
+                appContext = contextApp
+                if (!powerAwake || bound) return
+                bound = true
+                true
+            }
+            if (!shouldBind) return
+            val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
+            val accepted = runCatching {
+                contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+            }.onFailure { error ->
+                CanBusDiagnosticLogger.log("ICAR_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+            }.getOrDefault(false)
+            synchronized(bindingLock) {
+                if (!accepted) bound = false
+                publishConnection(false, if (accepted) "binding_requested" else "bind_failed")
+                CanBusDiagnosticLogger.log("ICAR_BIND_REQUEST accepted=$accepted component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+                if (!accepted) scheduleReconnect("bind_failed")
+            }
+        }
     }
 
     private fun installBinder(service: IBinder): Boolean {
@@ -337,10 +366,19 @@ object JancarCarServiceClient {
     }
 
     private fun rebindAfterWake(context: Context) {
-        if (bound) runCatching { context.applicationContext.unbindService(connection) }
-        bound = false
-        invalidateBinder()
-        start(context)
+        val app = context.applicationContext
+        scope.launch {
+            synchronized(serviceBindingLock) {
+                val shouldUnbind = synchronized(bindingLock) {
+                    val hadBound = bound
+                    bound = false
+                    invalidateBinder()
+                    hadBound
+                }
+                if (shouldUnbind) runCatching { app.unbindService(connection) }
+                start(app)
+            }
+        }
     }
 
     private fun scheduleReconnect(reason: String): Unit = synchronized(bindingLock) {
@@ -515,6 +553,7 @@ object JancarCarServiceClient {
             speed != UNKNOWN_INT ||
             doorMask != UNKNOWN_INT ||
             lightMask != UNKNOWN_INT ||
+            headLight != null ||
             outsideTemp != UNKNOWN_INT ||
             carId != UNKNOWN_INT ||
             carModelConfig != UNKNOWN_INT ||
@@ -578,21 +617,30 @@ object JancarCarServiceClient {
             val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
             val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
             val keepBattery = Signal.BATTERY in pushedSignals || !next.batteryVoltage.isFinite()
+            val keepDoor = Signal.DOOR in pushedSignals || next.doorMask == UNKNOWN_INT
+            val keepLight = Signal.LIGHT in pushedSignals || next.lightMask == UNKNOWN_INT
+            val keepHeadLight = Signal.HEADLIGHT in pushedSignals || next.headLightOn == null
+            val keepOutsideTemp = Signal.OUTSIDE_TEMP in pushedSignals || next.outsideTempRaw == UNKNOWN_INT
             next.copy(
                 speed = if (keepSpeed) current.speed else next.speed,
                 rpm = if (keepRpm) current.rpm else next.rpm,
-                steeringAngle = if (Signal.STEERING in pushedSignals || next.steeringAngle == UNKNOWN_INT) current.steeringAngle else next.steeringAngle,
+                steeringAngle = if (Signal.STEERING in pushedSignals) current.steeringAngle else next.steeringAngle,
                 batteryVoltage = if (keepBattery) current.batteryVoltage else next.batteryVoltage,
-                doorMask = if (Signal.DOOR in pushedSignals || next.doorMask == UNKNOWN_INT) current.doorMask else next.doorMask,
-                lightMask = if (Signal.LIGHT in pushedSignals || next.lightMask == UNKNOWN_INT) current.lightMask else next.lightMask,
-                headLightOn = if (Signal.HEADLIGHT in pushedSignals || next.headLightOn == null) current.headLightOn else next.headLightOn,
-                outsideTempRaw = if (Signal.OUTSIDE_TEMP in pushedSignals || next.outsideTempRaw == UNKNOWN_INT) current.outsideTempRaw else next.outsideTempRaw,
+                doorMask = if (keepDoor) current.doorMask else next.doorMask,
+                lightMask = if (keepLight) current.lightMask else next.lightMask,
+                headLightOn = if (keepHeadLight) current.headLightOn else next.headLightOn,
+                outsideTempRaw = if (keepOutsideTemp) current.outsideTempRaw else next.outsideTempRaw,
                 accOn = if (Signal.ACC in pushedSignals || next.accOn == null) current.accOn else next.accOn,
                 fastReverse = if (Signal.REVERSE in pushedSignals || next.fastReverse == null) current.fastReverse else next.fastReverse,
                 lastSampleAtMs = maxOf(current.lastSampleAtMs, next.lastSampleAtMs),
                 lastSpeedAtMs = if (keepSpeed) current.lastSpeedAtMs else next.lastSpeedAtMs,
                 lastRpmAtMs = if (keepRpm) current.lastRpmAtMs else next.lastRpmAtMs,
-                lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
+                lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs,
+                lastDoorAtMs = if (keepDoor) current.lastDoorAtMs else startedAtMs,
+                lastLightAtMs = if (keepLight) current.lastLightAtMs else startedAtMs,
+                lastHeadLightAtMs = if (keepHeadLight) current.lastHeadLightAtMs else startedAtMs,
+                lastOutsideTempAtMs = if (keepOutsideTemp) current.lastOutsideTempAtMs
+                    else if (IcarTelemetryReducer.decodeOutsideTempC(next.outsideTempRaw) != null) startedAtMs else 0L
             ).also { _state.value = it }
         }
     }
@@ -687,23 +735,27 @@ object JancarCarServiceClient {
     }
 
     private fun pushDoor(statusMask: Int) {
+        if (statusMask == UNKNOWN_INT) return
         val now = SystemClock.elapsedRealtime()
-        updateSignal(Signal.DOOR) { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastEvent = "push_door") }
+        updateSignal(Signal.DOOR) { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastDoorAtMs = now, lastEvent = "push_door") }
     }
 
     private fun pushLight(statusMask: Int) {
+        if (statusMask == UNKNOWN_INT) return
         val now = SystemClock.elapsedRealtime()
-        updateSignal(Signal.LIGHT) { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
+        updateSignal(Signal.LIGHT) { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastLightAtMs = now, lastEvent = "push_light") }
     }
 
     private fun pushHeadLight(on: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        updateSignal(Signal.HEADLIGHT) { it.copy(connected = true, headLightOn = on, lastSampleAtMs = now, lastEvent = "push_headlight") }
+        updateSignal(Signal.HEADLIGHT) { it.copy(connected = true, headLightOn = on, lastSampleAtMs = now, lastHeadLightAtMs = now, lastEvent = "push_headlight") }
     }
 
     private fun pushOutsideTemp(raw: Int) {
         val now = SystemClock.elapsedRealtime()
-        updateSignal(Signal.OUTSIDE_TEMP) { it.copy(connected = true, outsideTempRaw = raw, lastSampleAtMs = now, lastEvent = "push_outtemp") }
+        val validAtMs = if (IcarTelemetryReducer.decodeOutsideTempC(raw) != null) now else 0L
+        updateSignal(Signal.OUTSIDE_TEMP) { it.copy(connected = true, outsideTempRaw = raw,
+            lastSampleAtMs = now, lastOutsideTempAtMs = validAtMs, lastEvent = "push_outtemp") }
     }
 
     private fun pushAcc(on: Boolean) {

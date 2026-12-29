@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.canbus.state
 
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
 
 internal interface CanTelemetryExtras {
@@ -39,30 +40,38 @@ internal object CanBroadcastTelemetryReducer {
         extras: CanTelemetryExtras,
         speed: Int? = speedSample(extras),
         rpm: Int? = rpmSample(extras)
-    ): CarState = state.copy(
-        canSpeed = speed ?: state.canSpeed,
-        canRpm = rpm ?: state.canRpm,
-        lucesEncendidas = extras.firstBoolean(HEADLIGHT_KEYS).toTelemetryInt(state.lucesEncendidas),
-        lucesLargasActivas = extras.firstBoolean(HIGH_BEAM_KEYS)
-            .toTelemetryInt(state.lucesLargasActivas),
-        frenoActivo = extras.firstBoolean(BRAKE_KEYS).toTelemetryInt(state.frenoActivo),
-        puertaAbierta = extras.firstBoolean(DOOR_KEYS).toTelemetryInt(state.puertaAbierta),
-        temperaturaExterior = outsideTemperature(extras)
-            ?: state.temperaturaExterior,
-        nativeAmbientAtMs = if (outsideTemperature(extras) != null) 0L else state.nativeAmbientAtMs,
-        canTimedOut = false,
-        everReceivedCan = true
-    )
+    ): CarState {
+        val door = extras.firstBoolean(DOOR_KEYS)
+        val headlights = extras.firstBoolean(HEADLIGHT_KEYS)
+        val outside = outsideTemperature(extras)
+        return state.copy(
+            canSpeed = speed ?: state.canSpeed,
+            canRpm = rpm ?: state.canRpm,
+            lucesEncendidas = headlights.toTelemetryInt(state.lucesEncendidas),
+            icarHeadlightAtMs = if (headlights != null) 0L else state.icarHeadlightAtMs,
+            lucesLargasActivas = extras.firstBoolean(HIGH_BEAM_KEYS).toTelemetryInt(state.lucesLargasActivas),
+            frenoActivo = extras.firstBoolean(BRAKE_KEYS).toTelemetryInt(state.frenoActivo),
+            puertaAbierta = door.toTelemetryInt(state.puertaAbierta),
+            doorMask = if (door != null && state.icarDoorAtMs > 0L) CarTelemetryManager.UNKNOWN_INT else state.doorMask,
+            icarDoorAtMs = if (door != null) 0L else state.icarDoorAtMs,
+            temperaturaExterior = outside ?: state.temperaturaExterior,
+            nativeAmbientAtMs = if (outside != null) 0L else state.nativeAmbientAtMs,
+            icarAmbientAtMs = if (outside != null) 0L else state.icarAmbientAtMs,
+            canTimedOut = false,
+            everReceivedCan = true
+        )
+    }
 
     fun reduceHvac(state: CarState, extras: CanTelemetryExtras): CarState {
         val driverTemp = extras.firstFloat(DRIVER_TEMP_KEYS)
+        val outside = outsideTemperature(extras)
         return state.copy(
-            temperaturaExterior = outsideTemperature(extras)
-                ?: state.temperaturaExterior,
+            temperaturaExterior = outside ?: state.temperaturaExterior,
+            icarAmbientAtMs = if (outside != null) 0L else state.icarAmbientAtMs,
             tempHvacConductor = driverTemp
                 ?.takeIf { it > HVAC_TEMP_UNKNOWN_THRESHOLD }
                 ?: state.tempHvacConductor,
-            nativeAmbientAtMs = if (outsideTemperature(extras) != null) 0L else state.nativeAmbientAtMs,
+            nativeAmbientAtMs = if (outside != null) 0L else state.nativeAmbientAtMs,
             canTimedOut = false,
             everReceivedCan = true
         )

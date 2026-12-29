@@ -29,6 +29,37 @@ import org.robolectric.annotation.Config
 class JancarCarServicePowerLifecycleTest {
     private val client = JancarCarServiceClient
 
+    @Test fun headlightAloneCountsButUnknownTemperatureCannotRenewIt() = runTest {
+        Fixture(backgroundScope).use { f ->
+            var onlyHeadlight = true
+            val service = object : Binder() {
+                override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                    data.enforceInterface("com.jancar.services.car.ICar")
+                    reply!!.writeNoException()
+                    when {
+                        code == 3 || code == 5 -> Unit
+                        onlyHeadlight && code == 14 -> reply.writeInt(0)
+                        !onlyHeadlight && code == 24 -> reply.writeInt(255)
+                        else -> return false
+                    }
+                    return true
+                }
+            }
+            f.connect(service)
+            runCurrent()
+            val first = client.state.value
+            assertEquals(false, first.headLightOn)
+            assertTrue(first.lastBodyAtMs > 0L)
+            onlyHeadlight = false
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(1L, java.util.concurrent.TimeUnit.SECONDS)
+            client.captureSnapshot()
+            runCurrent()
+            assertEquals(255, client.state.value.outsideTempRaw)
+            assertEquals(first.lastBodyAtMs, client.state.value.lastBodyAtMs)
+            assertTrue(client.state.value.lastSampleAtMs > first.lastSampleAtMs)
+        }
+    }
+
     @Test fun sleepCancelsPollAndDropsPushesThenWakeReusesHealthyCallback() = runTest {
         Fixture(backgroundScope).use { f ->
             val service = CarBinder()

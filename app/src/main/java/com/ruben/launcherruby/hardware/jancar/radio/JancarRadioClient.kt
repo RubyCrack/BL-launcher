@@ -116,11 +116,11 @@ object JancarRadioClient {
     }
     @Volatile private var appContext: Context? = null
     private var wakeProbe: Job? = null
-    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(scope = scope) {
         synchronized(serviceBindingLock) {
             val (context, shouldUnbind) = synchronized(bindingLock) {
-                if (!powerAwake) return@onMainThread
-                val ctx = appContext ?: return@onMainThread
+                if (!powerAwake) return@onScope
+                val ctx = appContext ?: return@onScope
                 val hadBound = bound
                 bound = false
                 ctx to hadBound
@@ -213,15 +213,17 @@ object JancarRadioClient {
         }
 
         private fun releaseDeadBinding(event: String) {
-            synchronized(serviceBindingLock) {
-                val (contextToUnbind, detached) = synchronized(bindingLock) {
-                    if (!bound) return
-                    bound = false
-                    appContext to clearConnectionLocked(event)
+            scope.launch {
+                synchronized(serviceBindingLock) {
+                    val (contextToUnbind, detached) = synchronized(bindingLock) {
+                        if (!bound) return@launch
+                        bound = false
+                        appContext to clearConnectionLocked(event)
+                    }
+                    binderSession.unlink(detached)
+                    runCatching { contextToUnbind?.unbindService(connection) }
+                    reconnect.schedule()
                 }
-                binderSession.unlink(detached)
-                runCatching { contextToUnbind?.unbindService(connection) }
-                reconnect.schedule()
             }
         }
     }

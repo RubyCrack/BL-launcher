@@ -51,9 +51,11 @@ class OemConnectionGenerationTest {
                 f.connection.onServiceDisconnected(component)
                 f.connection.onServiceConnected(component, service)
             }
-            await { JancarRadioClient.snapshot.value.freqRaw == 101_700 }
+            // The old call must leave the single IPC worker before the new one can run.
             release.countDown()
             join(previous)
+            assertTrue(JancarRadioClient.snapshot.value.freqRaw != 95_450)
+            await { JancarRadioClient.snapshot.value.freqRaw == 101_700 }
             assertEquals(101_700, JancarRadioClient.snapshot.value.freqRaw)
         } finally { release.countDown() }
     }
@@ -77,9 +79,11 @@ class OemConnectionGenerationTest {
                 f.connection.onServiceDisconnected(component)
                 f.connection.onServiceConnected(component, service)
             }
-            await { JancarSystemClient.memoryAppPackage.value == "current.app" && JancarSystemClient.isStartupReady }
+            // The old call must leave the single IPC worker before the new one can run.
             release.countDown()
             join(previous)
+            assertTrue(JancarSystemClient.memoryAppPackage.value != "old.app")
+            await { JancarSystemClient.memoryAppPackage.value == "current.app" && JancarSystemClient.isStartupReady }
             assertEquals("current.app", JancarSystemClient.memoryAppPackage.value)
         } finally { release.countDown() }
     }
@@ -163,7 +167,11 @@ class OemConnectionGenerationTest {
         val connection = field("connection")!!.get(client) as ServiceConnection
         init {
             assumeTrue("Never replace a real OEM connection", currentBinder() == null && field("bound")!!.getBoolean(client).not())
-            main { reconnect.connected(); source.value = -1 }
+            main {
+                reconnect.connected()
+                field("bound")!!.setBoolean(client, true)
+                source.value = -1
+            }
         }
         fun currentBinder(): IBinder? = binderSession?.binder ?: binder?.get(client) as IBinder?
         fun children() = (field("scope")!!.get(client) as CoroutineScope).coroutineContext[Job]!!.children.toList()

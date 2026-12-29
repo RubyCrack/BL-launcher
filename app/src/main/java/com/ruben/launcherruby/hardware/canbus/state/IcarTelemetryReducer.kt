@@ -15,15 +15,17 @@ internal object IcarTelemetryReducer {
         state: CarState,
         sample: CarServiceState,
         acceptSpeed: Boolean = sample.speed >= 0,
-        acceptRpm: Boolean = sample.rpm >= 0
+        acceptRpm: Boolean = sample.rpm >= 0,
+        acceptBody: Boolean = true,
+        bodySinceMs: Long = 0L
     ): Result? {
         val hasDriveData = (acceptRpm && sample.rpm != CarTelemetryManager.UNKNOWN_INT) ||
             (acceptSpeed && sample.speed != CarTelemetryManager.UNKNOWN_INT)
-        val outsideTemp = decodeOutsideTempC(sample.outsideTempRaw)
-        val hasCanBodyData = sample.doorMask != CarTelemetryManager.UNKNOWN_INT ||
-            sample.lightMask != CarTelemetryManager.UNKNOWN_INT ||
-            sample.headLightOn != null ||
-            outsideTemp != null
+        val door = sample.doorMask.takeIf { acceptBody && sample.lastDoorAtMs >= bodySinceMs && it != CarTelemetryManager.UNKNOWN_INT }
+        val light = sample.lightMask.takeIf { acceptBody && sample.lastLightAtMs >= bodySinceMs && it != CarTelemetryManager.UNKNOWN_INT }
+        val headlights = sample.headLightOn.takeIf { acceptBody && sample.lastHeadLightAtMs >= bodySinceMs }
+        val outsideTemp = if (acceptBody && sample.lastOutsideTempAtMs >= bodySinceMs) decodeOutsideTempC(sample.outsideTempRaw) else null
+        val hasCanBodyData = door != null || light != null || headlights != null || outsideTemp != null
         val refreshesCanHealth = hasDriveData || hasCanBodyData
         if (!refreshesCanHealth && !sample.batteryVoltage.isFinite()) return null
 
@@ -33,18 +35,13 @@ internal object IcarTelemetryReducer {
                 canSpeed = sample.speed.takeIf { acceptSpeed } ?: state.canSpeed,
                 temperaturaExterior = outsideTemp ?: state.temperaturaExterior,
                 nativeAmbientAtMs = if (outsideTemp != null) 0L else state.nativeAmbientAtMs,
-                puertaAbierta = sample.doorMask
-                    .takeIf { it != CarTelemetryManager.UNKNOWN_INT && it != 0 }
-                    ?.let { 1 }
-                    ?: sample.doorMask.takeIf { it == 0 }
-                    ?: state.puertaAbierta,
-                doorMask = sample.doorMask
-                    .takeIf { it != CarTelemetryManager.UNKNOWN_INT }
-                    ?: state.doorMask,
-                lightMask = sample.lightMask
-                    .takeIf { it != CarTelemetryManager.UNKNOWN_INT }
-                    ?: state.lightMask,
-                lucesEncendidas = sample.headLightOn.toTelemetryInt(state.lucesEncendidas),
+                puertaAbierta = door?.let { if (it == 0) 0 else 1 } ?: state.puertaAbierta,
+                doorMask = door ?: state.doorMask,
+                icarDoorAtMs = if (door != null) sample.lastDoorAtMs else state.icarDoorAtMs,
+                icarHeadlightAtMs = if (headlights != null) sample.lastHeadLightAtMs else state.icarHeadlightAtMs,
+                icarAmbientAtMs = if (outsideTemp != null) sample.lastOutsideTempAtMs else state.icarAmbientAtMs,
+                lightMask = light ?: state.lightMask,
+                lucesEncendidas = headlights.toTelemetryInt(state.lucesEncendidas),
                 lucesLargasActivas = state.lucesLargasActivas,
                 batteryVoltage = sample.batteryVoltage
                     .takeIf { it.isFinite() }
@@ -56,7 +53,7 @@ internal object IcarTelemetryReducer {
         )
     }
 
-    private fun decodeOutsideTempC(rawValue: Int): Int? {
+    fun decodeOutsideTempC(rawValue: Int): Int? {
         if (
             rawValue == CarTelemetryManager.UNKNOWN_INT ||
             rawValue == JANCAR_OUTSIDE_TEMP_UNKNOWN

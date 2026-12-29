@@ -93,6 +93,9 @@ object CanBusDiagnosticLogger {
     private var writerOwnerToken: Long? = null
     private var writerFailureReportedToken: Long? = null
     private var stateOwnerToken: Long? = null
+    private var sessionBytes = 0L
+    @Volatile private var sessionObdEnabled = Prefs.Default.OBD_ENABLED
+    private var obdPrefListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
     private val scheduleLock = Any()
 
     // Flush por lotes (líneas o intervalo) en vez de flush por cada línea. El flush por línea
@@ -120,16 +123,29 @@ object CanBusDiagnosticLogger {
             if (initializationScheduled) return
             initializationScheduled = true
         }
+        val appPrefs = context.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        sessionObdEnabled = appPrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+        obdPrefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == Prefs.Key.OBD_ENABLED) {
+                sessionObdEnabled = shared.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+            }
+        }.also(appPrefs::registerOnSharedPreferenceChangeListener)
         executor.execute {
             val contextApp = appContext ?: return@execute
             cleanupBackupCache(contextApp)
             val logDir = File(contextApp.filesDir, LOG_DIR)
             val candidates = DiagnosticSessionRecovery.snapshotSessionFiles(logDir)
             exportExecutor.execute {
-                DiagnosticSessionRecovery.recoverStoredSessions(contextApp, candidates)
+                val protectionCache = hashMapOf<String, Boolean>()
+                DiagnosticSessionRecovery.recoverStoredSessions(contextApp, candidates, protectionCache)
                 executor.execute {
                     for (prefix in listOf("canbus_", "obd_")) {
-                        DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true, prefix = prefix)
+                        DiagnosticLogStorage.pruneOldLogs(
+                            logDir,
+                            protectInterrupted = true,
+                            protectionCache = protectionCache,
+                            prefix = prefix
+                        )
                     }
                 }
             }
@@ -263,6 +279,9 @@ object CanBusDiagnosticLogger {
         writer = newWriter
         writerOwnerToken = token
         linesSinceFlush = 0
+        sessionBytes = 0L
+        sessionObdEnabled = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
         lastFlushAtMs = SystemClock.elapsedRealtime()
         sessionStartElapsedMs = recording.startedAtElapsedMs
         eventCounter.reset()
@@ -291,9 +310,12 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null, reason: String? = null) {
+    fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null, reason: String? = null) =
+        stopSession(silent, onExport, reason, expectedToken = null)
+
+    private fun stopSession(silent: Boolean, onExport: ((Boolean) -> Unit)?, reason: String?, expectedToken: Long?) {
         val token = synchronized(dashboardSignalLock) {
-            sessionAdmission.stop { sessionToken, droppedEvents ->
+            sessionAdmission.stopWithDropped(expectedToken) { sessionToken, droppedEvents ->
                 finishSessionStop(sessionToken, silent, onExport, droppedEvents, reason)
             }.also { stoppedToken ->
                 stoppedToken?.let { dashboardSignalGapTracker.stopSession(it) }
@@ -377,6 +399,7 @@ object CanBusDiagnosticLogger {
     }
 
     internal fun log(event: String, expectedToken: Long?): Boolean {
+        if (!sessionAdmission.isAccepting) return false
         val admittedAtMs = SystemClock.elapsedRealtime()
         return sessionAdmission.log(event, expectedToken) { token, admittedEvent, droppedEvents ->
             if (droppedEvents > 0L) {
@@ -388,10 +411,7 @@ object CanBusDiagnosticLogger {
 
     fun logObd(event: String, expectedToken: Long = activeSessionToken) {
         if (!isAcceptingEvents || activeRecordingContext?.mode == DiagnosticSessionContext.Mode.COMBINED) return
-        val context = appContext ?: return
-        val enabled = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-            .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
-        if (enabled) log("OBD $event", expectedToken)
+        if (sessionObdEnabled) log("OBD $event", expectedToken)
     }
 
     internal fun recordGraphicsContext(sessionId: String, snapshot: DiagnosticGraphicsSnapshot) {
@@ -479,8 +499,10 @@ object CanBusDiagnosticLogger {
             currentWriter.append(queueDelayMs.toString())
             currentWriter.append(' ')
             val limit = minOf(event.length, MAX_EVENT_LENGTH)
+            var payloadBytes = limit
             for (i in 0 until limit) {
                 val c = event[i]
+                if (c.code >= 128) payloadBytes += if (c.code < 2048 || c.isSurrogate()) 1 else 2
                 if (c == '\n' || c == '\r') {
                     currentWriter.append(' ')
                 } else {
@@ -488,8 +510,22 @@ object CanBusDiagnosticLogger {
                 }
             }
             currentWriter.appendLine()
-            writerCost.write(date.length + 2 + elapsed.length + "ms queueDelayMs=".length + queueDelayMs.toString().length + 1 + limit + 1, SystemClock.elapsedRealtimeNanos() - writeStarted)
+            val bytesWritten = (date.length + 2 + elapsed.length + "ms queueDelayMs=".length + queueDelayMs.toString().length + 1 + payloadBytes + 1).toLong()
+            val before = sessionBytes
+            sessionBytes += bytesWritten
+            writerCost.write(bytesWritten.toInt(), SystemClock.elapsedRealtimeNanos() - writeStarted)
             maybeFlush(currentWriter)
+            if (before < MAX_SESSION_BYTES && sessionBytes >= MAX_SESSION_BYTES) {
+                currentWriter.appendLine("$date +${elapsed}ms queueDelayMs=0 SESSION_SIZE_LIMIT bytes=$sessionBytes")
+                measuredFlush(currentWriter)
+                val owner = writerFailureCallback
+                if (writerRecordingContext?.mode == DiagnosticSessionContext.Mode.COMBINED && owner != null) {
+                    // The combined owner stops and exports all sources for this session ID.
+                    owner()
+                } else {
+                    stopSession(silent = false, onExport = null, reason = "SESSION_SIZE_LIMIT", expectedToken = token)
+                }
+            }
             true
         }.getOrElse { error ->
             handleWriterFailure(token, error)
@@ -801,27 +837,43 @@ object CanBusDiagnosticLogger {
             check(writeLine(token, reason) && flushWriter(token)) {
                 "No se pudo vaciar el registro activo antes del autoguardado"
             }
-            source.copyTo(backup, overwrite = true)
-            val snapshotBytes = backup.length()
-            // Serialize checkpoint export before final export; the writer can keep draining CAN.
-            exportExecutor.execute {
-                val result = try {
-                    DiagnosticLogStorage.export(context, backup)
-                } finally {
-                    runCatching { backup.delete() }
-                    backupInFlight.set(false)
-                }
-                executor.execute completion@{
-                    if (writerOwnerToken != token) return@completion
-                    writeExportRoutingMarker(token, result)
-                    writeLine(token, "AUTO_BACKUP_RESULT success=${result.success} verified=${result.verified} " +
-                        "bytes=$snapshotBytes destination=${result.destination} fallback=${result.usedFallback} " +
-                        "status=${result.message.replace(' ', '_')}")
-                    flushWriter(token)
-                    if (stateOwnerToken == token) {
-                        _state.update { it.copy(exportStatus = "Copia automática: ${result.message}") }
+            val flushedBytes = source.length()
+            DiagnosticLogStorage.pin(source)
+            // Serialize checkpoint copy+export on exportExecutor so the writer keeps draining CAN.
+            try {
+                exportExecutor.execute {
+                    val result = try {
+                        copyBounded(source, backup, flushedBytes)
+                        DiagnosticLogStorage.export(context, backup)
+                    } catch (error: Exception) {
+                        DiagnosticExportResult(
+                            success = false,
+                            verified = false,
+                            destination = DiagnosticExportDestination.DOWNLOADS,
+                            usedFallback = false,
+                            preferredConfigured = false,
+                            message = error.message ?: error.javaClass.simpleName
+                        )
+                    } finally {
+                        DiagnosticLogStorage.unpin(source)
+                        runCatching { backup.delete() }
+                        backupInFlight.set(false)
+                    }
+                    executor.execute completion@{
+                        if (writerOwnerToken != token) return@completion
+                        writeExportRoutingMarker(token, result)
+                        writeLine(token, "AUTO_BACKUP_RESULT success=${result.success} verified=${result.verified} " +
+                            "bytes=$flushedBytes destination=${result.destination} fallback=${result.usedFallback} " +
+                            "status=${result.message.replace(' ', '_')}")
+                        flushWriter(token)
+                        if (stateOwnerToken == token) {
+                            _state.update { it.copy(exportStatus = "Copia automática: ${result.message}") }
+                        }
                     }
                 }
+            } catch (error: Exception) {
+                DiagnosticLogStorage.unpin(source)
+                throw error
             }
         } catch (error: Exception) {
             runCatching { snapshot?.delete() }
@@ -856,9 +908,25 @@ object CanBusDiagnosticLogger {
     private fun exportToDestination(context: Context, source: File): DiagnosticExportResult =
         DiagnosticSessionRecovery.exportToDestination(context, source, writeEvent = ::log)
 
+    private fun copyBounded(source: File, destination: File, maxBytes: Long) {
+        java.io.FileInputStream(source).use { input ->
+            java.io.FileOutputStream(destination).use { output ->
+                val buffer = ByteArray(16 * 1024)
+                var remaining = maxBytes
+                while (remaining > 0L) {
+                    val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    check(read > 0) { "El registro se truncó durante el autoguardado" }
+                    output.write(buffer, 0, read)
+                    remaining -= read
+                }
+            }
+        }
+    }
+
     private const val LOG_DIR = "CanBusLogs"
     private const val BACKUP_CACHE_DIR = "CanBusLogBackups"
     private const val MAX_EVENT_LENGTH = 1_000
+    private const val MAX_SESSION_BYTES = 32L * 1024L * 1024L
     // Flush por lotes para no hacer I/O por línea en la eMMC. NO hay temporizador: el intervalo se
     // comprueba al llegar la SIGUIENTE línea, así que una línea suelta seguida de silencio puede
     // quedar en buffer >2 s. Es aceptable porque los eventos críticos —stop, autosave y ACC OFF

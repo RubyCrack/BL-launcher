@@ -320,8 +320,8 @@ class OemClientContractsTest {
                 Float::class.javaPrimitiveType).apply { isAccessible = true }
             push.invoke(client, 1, 75f)
             push.invoke(client, 3, 2500f)
-            client.javaClass.getDeclaredMethod("pushDoor", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .apply { isAccessible = true }.invoke(client, 1, 0)
+            client.javaClass.getDeclaredMethod("pushDoor", Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(client, 0)
             val pushed = state.value
             release.countDown()
             poll.join(3_000L)

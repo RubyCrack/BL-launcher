@@ -315,6 +315,33 @@ class C4FapProbeTest {
         record, *extra
     )
 
+    @Test fun movementWhileQueuedRejectsManualReadWithoutInterruptingTheOpenSession() = runTest {
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val fap = C4FapState(MutableStateFlow("ELM"), power) { "ELM" }
+        val port = Port("41 0C 0E 10>")
+        val signals = com.ruben.launcherruby.core.safety.DrivingActionSignals
+        var failure: Throwable? = null
+        val refresh = launch {
+            failure = runCatching { fap.requestRead("ELM", 1, ObdTrace()) }.exceptionOrNull()
+        }
+        runCurrent()
+        mockkObject(signals)
+        try {
+            every { signals.currentState(1000L) } returns com.ruben.launcherruby.core.safety.DrivingState.MOVING
+            assertFalse(ObdDashboardTelemetry.readPendingFap(port, "ELM", fap, power, clockMs = { 1000L }) {
+                fail("A blocked request must never enter READING_FAP")
+            })
+            refresh.join()
+            assertTrue(failure is ObdDashboardTelemetry.ManualReadBlocked)
+            assertNull(fap.current())
+            assertTrue(port.sent.isEmpty())
+            assertFalse(port.closed)
+            assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
+        } finally {
+            unmockkObject(signals)
+        }
+    }
+
     @Test fun manualRefreshUsesOpenTransportEvenWithCachedReadingAndResumesRpm() = runTest {
         val power = MutableStateFlow(McuState(powerRevision = 1))
         val fap = C4FapState(MutableStateFlow("ELM"), power) { "ELM" }
@@ -326,7 +353,7 @@ class C4FapProbeTest {
             val refresh = launch { fap.requestRead("ELM", 1, trace) }
             runCurrent()
             assertTrue(ObdDashboardTelemetry.readPendingFap(port, "ELM", fap, power,
-                publishContext = kotlin.coroutines.EmptyCoroutineContext) {})
+                publishContext = kotlin.coroutines.EmptyCoroutineContext, clockMs = { 0L }) {})
             refresh.join()
             assertFalse(refresh.isCancelled)
             assertFalse(port.closed)
@@ -392,7 +419,7 @@ class C4FapProbeTest {
                 runCurrent()
                 try {
                     ObdDashboardTelemetry.readPendingFap(port, "ELM", fap, power,
-                        publishContext = kotlin.coroutines.EmptyCoroutineContext) {}
+                        publishContext = kotlin.coroutines.EmptyCoroutineContext, clockMs = { 0L }) {}
                 } finally {
                     refresh.join()
                     assertFalse(refresh.isCancelled)
@@ -639,7 +666,7 @@ class C4FapProbeTest {
             failure = runCatching {
                 ObdProbe.withSession(port) {
                     ObdProbe.exchange(port, null, "0100")
-                    ObdDashboardTelemetry.readPendingFap(port, "ELM", fap, power) {}
+                    ObdDashboardTelemetry.readPendingFap(port, "ELM", fap, power, clockMs = { 0L }) {}
                     ObdProbe.exchange(port, null, "010C")
                 }
             }.exceptionOrNull()

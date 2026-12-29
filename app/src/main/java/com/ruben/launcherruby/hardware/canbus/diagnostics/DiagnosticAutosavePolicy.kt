@@ -65,6 +65,7 @@ internal fun classifyDiagnosticSession(lines: Sequence<String>): DiagnosticSessi
     var exportRetryAttempt: Int? = null
 
     lines.forEach { line ->
+        if (!line.contains("SESSION_") && !line.contains("EXPORT_")) return@forEach
         val markerStart = diagnosticLinePrefix.find(line)?.range?.let { it.last + 1 } ?: 0
         val markerEnd = line.indexOf(' ', markerStart).takeIf { it >= 0 } ?: line.length
         when (line.substring(markerStart, markerEnd)) {

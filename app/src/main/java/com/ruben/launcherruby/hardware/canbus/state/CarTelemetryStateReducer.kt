@@ -47,6 +47,9 @@ internal object CarTelemetryStateReducer {
         frenoActivo = CarTelemetryManager.UNKNOWN_INT,
         temperaturaExterior = CarTelemetryManager.UNKNOWN_INT,
         nativeAmbientAtMs = 0L,
+        icarDoorAtMs = 0L,
+        icarHeadlightAtMs = 0L,
+        icarAmbientAtMs = 0L,
         puertaAbierta = CarTelemetryManager.UNKNOWN_INT,
         doorMask = CarTelemetryManager.UNKNOWN_INT,
         lightMask = CarTelemetryManager.UNKNOWN_INT,
@@ -76,8 +79,19 @@ internal object CarTelemetryStateReducer {
             ?: CarTelemetryManager.UNKNOWN_INT
         fun voltageFallback(): Float = fallbacks.icarBattery.takeIf { icarEnabled && fresh(fallbacks.icarBatteryAtMs) && it.isFinite() }
             ?: CarTelemetryManager.UNKNOWN_FLOAT
-        if (current.nativeAmbientAtMs > 0L && !fresh(current.nativeAmbientAtMs)) {
-            current = current.copy(temperaturaExterior = CarTelemetryManager.UNKNOWN_INT, nativeAmbientAtMs = 0L)
+        fun expired(at: Long) = at > 0L && !fresh(at)
+        if (expired(current.nativeAmbientAtMs) || expired(current.icarAmbientAtMs)) {
+            current = current.copy(
+                temperaturaExterior = CarTelemetryManager.UNKNOWN_INT, nativeAmbientAtMs = 0L, icarAmbientAtMs = 0L
+            )
+        }
+        if (expired(current.icarDoorAtMs)) {
+            current = current.copy(
+                puertaAbierta = CarTelemetryManager.UNKNOWN_INT, doorMask = CarTelemetryManager.UNKNOWN_INT, icarDoorAtMs = 0L
+            )
+        }
+        if (expired(current.icarHeadlightAtMs)) {
+            current = current.copy(lucesEncendidas = CarTelemetryManager.UNKNOWN_INT, icarHeadlightAtMs = 0L)
         }
         if (!state.canTimedOut && nowMs - clocks.canEventMs >= timeoutMs) {
             current = clearCanTelemetry(current)

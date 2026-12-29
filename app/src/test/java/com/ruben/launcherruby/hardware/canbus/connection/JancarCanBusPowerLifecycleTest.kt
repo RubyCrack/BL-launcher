@@ -301,11 +301,21 @@ class JancarCanBusPowerLifecycleTest {
             assertEquals(0L, state.value.lastDashboardAtMs)
             assertEquals(85, state.value.coolantTemp)
             assertEquals(20, state.value.ambientTemp)
+            assertEquals(0L, state.value.lastCoolantAtMs)
+            assertEquals(0L, state.value.lastAmbientAtMs)
+            // A real callback followed by a cached recovery getter must retain its live values.
+            val liveAt = android.os.SystemClock.elapsedRealtime()
+            state.value = state.value.copy(coolantTemp = 44, lastCoolantAtMs = liveAt,
+                ambientTemp = 11, lastAmbientAtMs = liveAt)
             assertEquals(620, state.value.rangeKm)
             val firstRangeAt = state.value.lastRangeAtMs
             assertTrue(firstRangeAt > 0L)
             org.robolectric.shadows.ShadowSystemClock.advanceBy(1L, SECONDS)
             readGetterDashboard(9_999)
+            assertEquals(44, state.value.coolantTemp)
+            assertEquals(11, state.value.ambientTemp)
+            assertEquals(liveAt, state.value.lastCoolantAtMs)
+            assertEquals(liveAt, state.value.lastAmbientAtMs)
             assertEquals(620, state.value.rangeKm)
             assertEquals(firstRangeAt, state.value.lastRangeAtMs)
 

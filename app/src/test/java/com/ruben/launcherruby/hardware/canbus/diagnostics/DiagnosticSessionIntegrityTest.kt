@@ -68,6 +68,21 @@ class DiagnosticSessionIntegrityTest {
     }
 
     @Test
+    fun sizeLimitFromADrainingGenerationCannotStopANewSession() {
+        val queue = ArrayDeque<Runnable>()
+        val admission = DiagnosticSessionAdmission { queue.addLast(it) }
+        val old = admission.start {}!!
+        admission.log("limit") { token, _ ->
+            assertNull(admission.stopWithDropped(token) { _, _ -> error("stale stop") })
+        }
+        assertEquals(old, admission.stop {})
+        val current = admission.start {}!!
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertTrue(admission.isAccepting)
+        assertEquals(current, admission.stopWithDropped(current) { _, _ -> })
+    }
+
+    @Test
     fun acceptedCommandsDrainFifoAndKeepTheirGeneration() {
         val queue = ArrayDeque<Runnable>()
         val admission = DiagnosticSessionAdmission { command -> queue.addLast(command) }

@@ -11,6 +11,8 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
+import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
@@ -231,8 +233,8 @@ internal object ObdDashboardTelemetry {
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = DispatcherProvider.io,
         logObd: (String) -> Unit = { CanBusDiagnosticLogger.logObd(it) }
     ): Flow<ObdLiveState?> {
-        var adapterVoltageEnabled = true
         return flow<ObdLiveState?> {
+            var adapterVoltageEnabled = true
             val (kind, address) = parseAdapter(saved) ?: run {
                 emit(ObdLiveState.unavailable)
                 return@flow
@@ -403,6 +405,7 @@ internal object ObdDashboardTelemetry {
         } ?: false
 
     private class FapInterrupted(val retryImmediately: Boolean = false) : IOException("FAP interrupted by vehicle state")
+    internal class ManualReadBlocked : IOException("Vehicle started moving before manual FAP read")
     private class OptionalPidFailure(val reason: ObdLiveFailure, cause: Exception) :
         IOException("Optional PID query failed", cause)
 
@@ -417,6 +420,11 @@ internal object ObdDashboardTelemetry {
     ): Boolean {
         val revision = power.value.powerRevision
         val manual = fap.takeRequest(adapter, revision)
+        // A manual request can wait behind several PID exchanges after the user taps the button.
+        if (manual != null && DrivingActionSignals.currentState(clockMs()) == DrivingState.MOVING) {
+            manual.done.complete(Result.failure(ManualReadBlocked()))
+            return false
+        }
         if (manual == null && !fap.canReadAutomatically(adapter, revision)) return false
         val recording = ObdDiagnosticRecording.acceptingSessionId
         val trace = manual?.trace ?: recording?.let { id ->

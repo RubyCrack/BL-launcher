@@ -5,6 +5,7 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -34,6 +35,7 @@ class DiagnosticProviderIoTest {
         val release = CountDownLatch(1)
         val finished = CountDownLatch(1)
         val context = RuntimeEnvironment.getApplication()
+        val attemptedLateWrite = AtomicBoolean(false)
         val provider = object : ContentProvider() {
             override fun onCreate() = true
             override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
@@ -46,7 +48,11 @@ class DiagnosticProviderIoTest {
                         // Simulate an OEM provider which ignores Binder cancellation.
                     }
                 }
-                throw IOException("Provider unavailable")
+                return MatrixCursor(requireNotNull(projection))
+            }
+            override fun call(method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? {
+                if (method == "android:createDocument") attemptedLateWrite.set(true)
+                return null
             }
             override fun getType(uri: Uri) = "text/plain"
             override fun insert(uri: Uri, values: ContentValues?): Uri? = null
@@ -92,12 +98,17 @@ class DiagnosticProviderIoTest {
                 withTimeout(2_000) { profileSave.await() })
             if (cancel) withTimeout(2_000) { export.join() }
             else withTimeout(15_000) { timedOut.await() }
+            assertTrue("The cancelled caller must leave the publication lock", finished.await(3, TimeUnit.SECONDS))
+            assertTrue("The pending provider still owns its source", DiagnosticLogStorage.isPinned(source))
             assertTrue(source.isFile)
             assertFalse(published.get())
         } finally {
             release.countDown()
             export.cancelAndJoin()
-            assertTrue("The provider must finish before its source is removed", finished.await(3, TimeUnit.SECONDS))
+            withTimeout(3_000) {
+                while (DiagnosticLogStorage.isPinned(source)) delay(10)
+            }
+            assertFalse("A late directory listing must not create another copy", attemptedLateWrite.get())
             sourceDir.deleteRecursively()
         }
         assertFalse("Late provider completion must not publish a result", published.get())

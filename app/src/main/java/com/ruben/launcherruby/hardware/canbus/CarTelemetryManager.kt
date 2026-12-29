@@ -69,7 +69,11 @@ class CarTelemetryManager(
         val telemetrySourceRevision: Long = 0L,
         // Display availability expires independently of retained trip/source values.
         val speedKmh: Int? = null,
-        val driverHvacSetpoint: HvacSetpoint? = null
+        val driverHvacSetpoint: HvacSetpoint? = null,
+        // Zero when a broadcast or AutoAI supplied the displayed value.
+        val icarDoorAtMs: Long = 0L,
+        val icarHeadlightAtMs: Long = 0L,
+        val icarAmbientAtMs: Long = 0L
     )
 
     data class VehicleSpeedSnapshot(
@@ -432,10 +436,16 @@ class CarTelemetryManager(
 
     private fun onPowerChanged(awake: Boolean, revision: Long) = synchronized(receiverLock) {
         if (!receptorRegistrado) return@synchronized
-        powerSuspended = true
-        synchronized(stateLock) { observedPowerRevision = revision }
-        stopTelemetryWork(cancelScope = false)
-        clearTelemetryState()
+        val needsReset = synchronized(stateLock) {
+            val prevRev = observedPowerRevision
+            observedPowerRevision = revision
+            !awake || !powerSuspended || prevRev != revision
+        }
+        if (needsReset) {
+            powerSuspended = true
+            stopTelemetryWork(cancelScope = false)
+            clearTelemetryState()
+        }
         powerSuspended = !awake
         if (awake) {
             refreshTelemetrySource()
@@ -485,10 +495,10 @@ class CarTelemetryManager(
     private fun applyTelemetryTimeouts(
         state: CarState,
         nowMs: Long,
-        native: JancarCanBusClient.NativeCanState = JancarCanBusClient.state.value
+        native: JancarCanBusClient.NativeCanState = JancarCanBusClient.state.value,
+        icar: JancarCarServiceClient.CarServiceState = JancarCarServiceClient.state.value
     ): CarState {
         val source = cachedTelemetrySource
-        val icar = JancarCarServiceClient.state.value
         val reduced = CarTelemetryStateReducer.applyTimeouts(
             state = state,
             source = source,
@@ -515,16 +525,14 @@ class CarTelemetryManager(
             power.powerAwake && native.rangePowerRevision == power.powerRevision &&
             CarTelemetryStateReducer.isFreshSample(native.lastRangeAtMs, nowMs, SOURCE_TIMEOUT_MS)
         ) NativeCanTelemetryReducer.rangeKm(native) else UNKNOWN_INT
-        val lightMask = if (nativeCanEnabled && native.lastLightAtMs > 0L) {
-            if (native.connected && power.powerAwake && native.lastLightAtMs >= minimumSampleAtMs &&
-                CarTelemetryStateReducer.isFreshSample(native.lastLightAtMs, nowMs, SOURCE_TIMEOUT_MS)) {
-                NativeCanTelemetryReducer.lightMask(native, reduced.lightMask)
-            } else if (source == SOURCE_AUTOAI || !icar.connected || icar.lightMask == UNKNOWN_INT) {
-                UNKNOWN_INT
-            } else {
-                reduced.lightMask
-            }
-        } else reduced.lightMask
+        fun freshLight(atMs: Long) = power.powerAwake && atMs >= minimumSampleAtMs &&
+            CarTelemetryStateReducer.isFreshSample(atMs, nowMs, SOURCE_TIMEOUT_MS)
+        val icarLights = icar.lightMask.takeIf {
+            (source == SOURCE_AUTO || source == SOURCE_ICAR) && icar.connected && freshLight(icar.lastLightAtMs)
+        } ?: UNKNOWN_INT
+        val lightMask = if (nativeCanEnabled && native.connected && freshLight(native.lastLightAtMs)) {
+            NativeCanTelemetryReducer.lightMask(native, icarLights)
+        } else icarLights
         return reduced.copy(rangeKm = range, lightMask = lightMask, driverHvacSetpoint = driverHvacSetpoint)
     }
 
@@ -597,16 +605,27 @@ class CarTelemetryManager(
                 !CarTelemetryStateReducer.isFreshSample(carServiceState.lastSampleAtMs, now, SOURCE_TIMEOUT_MS)) return@updateState old
             val speedAccepted = acceptsDriveSample(carServiceState.speed, carServiceState.lastSpeedAtMs, lastCanSpeedEventMs, now)
             val rpmAccepted = acceptsDriveSample(carServiceState.rpm, carServiceState.lastRpmAtMs, lastCanRpmEventMs, now)
+            val bodyAccepted = carServiceState.lastBodyAtMs >= minimumSampleAtMs &&
+                CarTelemetryStateReducer.isFreshSample(carServiceState.lastBodyAtMs, now, SOURCE_TIMEOUT_MS)
             val reduction = IcarTelemetryReducer.reduce(
                 old,
                 carServiceState,
                 acceptSpeed = speedAccepted,
-                acceptRpm = rpmAccepted
+                acceptRpm = rpmAccepted,
+                acceptBody = bodyAccepted,
+                bodySinceMs = maxOf(1L, minimumSampleAtMs, now - SOURCE_TIMEOUT_MS + 1L)
             ) ?: return@updateState old
-            if (reduction.refreshesCanHealth) lastCanEventMs = maxOf(lastCanEventMs, carServiceState.lastSampleAtMs)
+            if (reduction.refreshesCanHealth) {
+                val healthAtMs = maxOf(
+                    if (speedAccepted) carServiceState.lastSpeedAtMs else 0L,
+                    if (rpmAccepted) carServiceState.lastRpmAtMs else 0L,
+                    if (bodyAccepted) carServiceState.lastBodyAtMs else 0L
+                )
+                if (healthAtMs > 0L) lastCanEventMs = maxOf(lastCanEventMs, healthAtMs)
+            }
             if (speedAccepted) lastCanSpeedEventMs = carServiceState.lastSpeedAtMs
             if (rpmAccepted) lastCanRpmEventMs = carServiceState.lastRpmAtMs
-            applyTelemetryTimeouts(reduction.state, now)
+            applyTelemetryTimeouts(reduction.state, now, icar = carServiceState)
         }
     }
 

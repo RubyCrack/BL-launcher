@@ -262,10 +262,19 @@ object JancarMediaSourceClient {
         scope = scope,
         onBinderReady = ::registerInfoCallback,
         onBinderLost = { event ->
-            synchronized(metadataLock) {
+            val old = synchronized(metadataLock) {
                 callbackGeneration++
-                registeredCallback = null
-                clearMedia(event)
+                registeredCallback.also {
+                    registeredCallback = null
+                    clearMedia(event)
+                }
+            }
+            if (old != null && event != "binder_died" && event != "dead_object" && old.first.isBinderAlive) {
+                scope.launch {
+                    transactRegister(old.first, TRANSACTION_UNREGISTER_MEDIA_INFO_CALLBACK) {
+                        it.writeStrongBinder(old.second)
+                    }
+                }
             }
         },
         onPoll = ::readSource,

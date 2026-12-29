@@ -95,6 +95,7 @@ object JancarBluetoothClient {
     @Volatile private var serviceBinder: IBinder? = null
     @Volatile private var listenerReady = false
     @Volatile private var powerAwake = true
+    @Volatile private var wakeReady = true
     @Volatile private var powerRevision = 0L
     private val snapshotLock = Any()
     private val serviceBindingLock = Any()
@@ -104,12 +105,12 @@ object JancarBluetoothClient {
     private var registrationJob: Job? = null
     private var wakeProbe: Job? = null
     internal val isStartupReady: Boolean
-        get() = synchronized(snapshotLock) { powerAwake && serviceBinder != null && callback != null && listenerReady }
+        get() = synchronized(snapshotLock) { powerAwake && wakeReady && serviceBinder != null && callback != null && listenerReady }
     @Volatile private var appContext: Context? = null
-    private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(scope = scope) {
         synchronized(serviceBindingLock) {
             val targetContext = synchronized(snapshotLock) {
-                if (!powerAwake) return@onMainThread
+                if (!powerAwake) return@onScope
                 val current = serviceBinder?.takeIf { it.isBinderAlive }
                 if (current != null) {
                     registerCallback(current)
@@ -125,8 +126,6 @@ object JancarBluetoothClient {
 
     /** Binder de callback que el servicio OEM invoca con los eventos BT. Solo lee y registra. */
     private fun createCallback(owner: IBinder, generation: Long): IBinder = object : Binder() {
-        private val accRevision = powerRevision
-
         init {
             attachInterface(null, CALLBACK_DESCRIPTOR)
         }
@@ -141,7 +140,7 @@ object JancarBluetoothClient {
             }
             return runCatching {
                 synchronized(snapshotLock) {
-                    if (!powerAwake || accRevision != powerRevision ||
+                    if (!powerAwake || !wakeReady ||
                         generation != callbackGeneration || serviceBinder !== owner
                     ) {
                         reply?.writeNoException()
@@ -319,6 +318,8 @@ object JancarBluetoothClient {
                     false
                 } else {
                     reconnect.cancelPending()
+                    // A replacement service bypasses the wake probe and may publish during registration.
+                    wakeReady = true
                     registerCallback(service)
                     true
                 }
@@ -400,16 +401,16 @@ object JancarBluetoothClient {
             wakeProbe = null
             reconnect.setEnabled(awake)
             if (!awake) {
+                wakeReady = false
                 registrationJob?.cancel()
                 registrationJob = null
-                callback = null
                 update("powerSuspended") { it.clearedForServiceLoss() }
                 return
             }
             reconnect.connected()
             appContext ?: return
             val service = serviceBinder
-            if (service == null || !listenerReady) {
+            if (service == null || callback == null) {
                 null to revision
             } else {
                 (service to callbackGeneration) to revision
@@ -435,9 +436,8 @@ object JancarBluetoothClient {
                 val deadRebind = synchronized(snapshotLock) {
                     if (!isCurrentWake()) return@launch
                     if (alive) {
-                        listenerReady = false
-                        callback = createCallback(service, generation)
-                        registerCallback(service)
+                        wakeReady = true
+                        if (!listenerReady) registerCallback(service)
                         null
                     } else {
                         val detached = clearConnectionLocked("powerResumedRebind")

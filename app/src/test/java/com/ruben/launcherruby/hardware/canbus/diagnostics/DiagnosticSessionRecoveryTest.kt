@@ -83,6 +83,29 @@ class DiagnosticSessionRecoveryTest {
     }
 
     @Test
+    fun bootPruningProtectsRecoveredAndRetriedSessionsUntilUsbSync() {
+        val context = RuntimeEnvironment.getApplication()
+        val interrupted = File(logDir, "canbus_crash.txt").apply { writeText("SESSION_START\n") }
+        val pending = File(logDir, "obd_pending.txt").apply {
+            writeText("SESSION_START\nEXPORT_RETRY_PENDING attempt=0\nSESSION_STOP_MANUAL\n")
+        }
+        val cache = hashMapOf<String, Boolean>()
+        mockkObject(DiagnosticLogStorage)
+        every { DiagnosticLogStorage.preferredTreeStatus(context) } returns null
+        every { DiagnosticLogStorage.export(context, any(), any()) } returns DiagnosticExportResult(
+            true, true, DiagnosticExportDestination.DOWNLOADS, true, true, "USB desconectado"
+        )
+        every { DiagnosticLogStorage.deleteCheckpointCopies(any(), any(), any()) } returns Unit
+
+        DiagnosticSessionRecovery.recoverStoredSessions(context, listOf(interrupted, pending), cache)
+
+        for (file in listOf(interrupted, pending)) {
+            assertTrue(file.useLines { classifyDiagnosticSession(it).needsPreferredRetry })
+            assertEquals(true, cache[file.name])
+        }
+    }
+
+    @Test
     fun stoppedSessionPersistsFallbackRoutingBeforeDeletingCheckpoint() {
         val context = RuntimeEnvironment.getApplication()
         val source = File(logDir, "canbus_stopped.txt").apply {

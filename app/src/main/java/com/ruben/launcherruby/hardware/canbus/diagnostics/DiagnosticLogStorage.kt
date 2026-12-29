@@ -17,10 +17,12 @@ import androidx.annotation.WorkerThread
 import androidx.core.content.ContextCompat
 import java.io.File
 import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
+import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_", "bl-obd-")
 private const val MAX_AUTOSAVE_FILES = 12
@@ -53,6 +55,8 @@ internal object DiagnosticLogStorage {
     }
 
     private val providerCalls = IsolatedBlockingCallExecutor("DiagnosticProvider", threads = 2)
+    // Settings can already occupy both provider workers. Serialize SAF writes even after a timeout.
+    private val treeCalls = IsolatedBlockingCallExecutor("DiagnosticTree")
 
     suspend fun <T : Any> withProviderIo(block: () -> T): T =
         providerCalls.run(10_000L, block = block)
@@ -188,9 +192,14 @@ internal object DiagnosticLogStorage {
     ) = synchronized(publicationLock) {
         if (finalExport.destination == DiagnosticExportDestination.PREFERRED && !finalExport.usedFallback) {
             runCatching {
-                preferredTreeStatus(context)?.takeIf { it.available }?.let { tree ->
-                    findTreeChild(context, tree.uri, checkpointName)?.let { uri ->
-                        DocumentsContract.deleteDocument(context.contentResolver, uri)
+                val tree = preferredTreeUri(context) ?: return@runCatching
+                runBlocking {
+                    treeCalls.run<Unit>(10_000L) {
+                        if (context.contentResolver.hasPersistedWritePermission(tree)) {
+                            findTreeChild(context, tree, checkpointName)?.let { uri ->
+                                DocumentsContract.deleteDocument(context.contentResolver, uri)
+                            }
+                        }
                     }
                 }
             }.onFailure { android.util.Log.w("DiagnosticLogStorage", "No se pudo limpiar el checkpoint SAF", it) }
@@ -243,7 +252,14 @@ internal object DiagnosticLogStorage {
 
         if (preferredTree?.available == true) {
             val preferredResult = runCatching {
-                exportToTree(context, preferredTree.uri, source)
+                val expired = AtomicBoolean()
+                runBlocking {
+                    treeCalls.run(30_000L, onCancellation = { expired.set(true) }) {
+                        withPinnedSource(source) {
+                            exportToTree(context, preferredTree.uri, source, expired)
+                        }
+                    }
+                } ?: throw IOException("Tiempo de espera agotado al exportar a la carpeta elegida")
                 DiagnosticExportResult(
                     success = true,
                     verified = true,
@@ -254,7 +270,9 @@ internal object DiagnosticLogStorage {
                 )
             }
             preferredResult.getOrNull()?.let { return it }
-            preferredFailure = preferredResult.exceptionOrNull()?.let(::errorMessage)
+            val failure = preferredResult.exceptionOrNull()
+            if (failure is InterruptedException) throw failure
+            preferredFailure = failure?.let(::errorMessage)
         } else if (preferredTree != null) {
             preferredFailure = preferredTree.reason ?: "destino no accesible"
         }
@@ -341,8 +359,11 @@ internal object DiagnosticLogStorage {
         val uri = preferredTreeUri(context) ?: return null
         val fallbackLabel = uri.lastPathSegment ?: uri.toString()
         return runCatching {
-            resolvePreferredTreeStatus(context.contentResolver, uri, fallbackLabel)
+            runBlocking {
+                treeCalls.run(10_000L) { resolvePreferredTreeStatus(context.contentResolver, uri, fallbackLabel) }
+            } ?: throw IOException("El proveedor de archivos no responde o está ocupado")
         }.getOrElse { error ->
+            if (error is InterruptedException) throw error
             TreeDestinationStatus(
                 uri = uri,
                 available = false,
@@ -417,11 +438,13 @@ internal object DiagnosticLogStorage {
         }
     }
 
-    private fun exportToTree(context: Context, treeUri: Uri, source: File) {
+    private fun exportToTree(context: Context, treeUri: Uri, source: File, expired: AtomicBoolean) {
+        fun requireActive() = check(!expired.get()) { "Exportación SAF caducada" }
         val resolver = context.contentResolver
         val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
         val existing = findTreeChild(context, treeUri, source.name)
+        requireActive()
         val staged = checkNotNull(
             DocumentsContract.createDocument(
                 resolver, parentUri, "text/plain",
@@ -433,18 +456,22 @@ internal object DiagnosticLogStorage {
             previous = existing,
             name = source.name,
             prepare = { uri ->
+                requireActive()
                 writeDiagnosticCopy(resolver, source, uri)
                 val bytes = queryDocumentSize(resolver, uri) ?: readableFileSize(resolver, uri)
                 verifyDiagnosticCopy(source, bytes, "SAF")
+                requireActive()
             },
             rename = { uri, name -> renameTreeCopy(resolver, uri, name) },
             publish = { uri ->
+                requireActive()
                 if (existing == null) uri else renameTreeCopy(resolver, uri, source.name)
             },
             verifyPublished = { uri ->
                 check(queryString(resolver, uri, DocumentsContract.Document.COLUMN_DISPLAY_NAME) == source.name) {
                     "El proveedor SAF no publicó el nombre solicitado"
                 }
+                requireActive()
             },
             delete = { uri ->
                 check(DocumentsContract.deleteDocument(resolver, uri)) { "No se pudo borrar la copia SAF" }

@@ -44,6 +44,7 @@ internal object NativeCanTelemetryReducer {
                 canRpm = sample.rpm.takeIf { acceptRpm } ?: state.canRpm,
                 canSpeed = sample.speed.takeIf { acceptSpeed } ?: state.canSpeed,
                 temperaturaExterior = exterior,
+                icarAmbientAtMs = if (acceptAmbient && ambient != null) 0L else state.icarAmbientAtMs,
                 nativeAmbientAtMs = if (!acceptAmbient) 0L else if (ambient != null)
                     sample.lastAmbientAtMs else state.nativeAmbientAtMs,
                 // AutoAI reports indicators here, not dipped-beam headlights.

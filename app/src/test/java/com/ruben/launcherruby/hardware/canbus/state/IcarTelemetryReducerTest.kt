@@ -101,4 +101,30 @@ class IcarTelemetryReducerTest {
             )
         )
     }
+
+    @Test
+    fun rejectedBodyDoesNotRefreshCanHealthOrOverwriteFields() {
+        val old = CarState(canTimedOut = true, everReceivedCan = false, doorMask = 0, lightMask = 0, lucesEncendidas = 0, temperaturaExterior = 15)
+        assertNull(
+            IcarTelemetryReducer.reduce(
+                old,
+                CarServiceState(doorMask = 7, lightMask = 3, headLightOn = true, outsideTempRaw = 0x7840, batteryVoltage = Float.NaN),
+                acceptSpeed = false,
+                acceptRpm = false,
+                acceptBody = false
+            )
+        )
+        val batteryOnly = IcarTelemetryReducer.reduce(
+            old,
+            CarServiceState(doorMask = 7, lightMask = 3, headLightOn = true, outsideTempRaw = 0x7840, batteryVoltage = 13.8f),
+            acceptSpeed = false,
+            acceptRpm = false,
+            acceptBody = false
+        )!!
+        assertFalse(batteryOnly.refreshesCanHealth)
+        assertTrue(batteryOnly.state.canTimedOut)
+        assertEquals(0, batteryOnly.state.doorMask)
+        assertEquals(15, batteryOnly.state.temperaturaExterior)
+        assertEquals(13.8f, batteryOnly.state.batteryVoltage)
+    }
 }

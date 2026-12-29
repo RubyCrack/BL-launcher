@@ -136,7 +136,8 @@ class JancarMediaConnectionControllerTest {
         verify(exactly = 2) { context.bindService(any(), any(), Context.BIND_AUTO_CREATE) }
     }
 
-    @Test fun repeatedBinderDeathsDuringRegistrationRespectTheRetryBudget() {
+    @Test fun repeatedBinderDeathsDuringRegistrationRespectTheRetryBudget() = kotlinx.coroutines.test.runTest {
+        val testScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
         val context = bindingContext()
         val service = mockk<IBinder>(relaxed = true)
         val main = Looper.getMainLooper()
@@ -146,16 +147,25 @@ class JancarMediaConnectionControllerTest {
             true
         }
         lateinit var controller: JancarMediaConnectionController
-        controller = JancarMediaConnectionController(scope, { owner ->
+        controller = JancarMediaConnectionController(testScope, { owner ->
             controller.onDeadBinder(owner, controller.generationFor(owner)!!)
             false
         }, {}, {}, {})
 
-        controller.start(context)
-        shadowOf(main).idleFor(2L, TimeUnit.MINUTES)
+        try {
+            controller.start(context)
+            repeat(120) {
+                shadowOf(main).idle()
+                testScheduler.advanceTimeBy(1_000L)
+                testScheduler.runCurrent()
+            }
+            shadowOf(main).idle()
 
-        verify(exactly = 6) { context.bindService(any(), any(), Context.BIND_AUTO_CREATE) }
-        assertFalse(controller.isStartupReady())
+            verify(exactly = 6) { context.bindService(any(), any(), Context.BIND_AUTO_CREATE) }
+            assertFalse(controller.isStartupReady())
+        } finally {
+            testScope.cancel()
+        }
     }
 
     private fun connect(controller: JancarMediaConnectionController): ServiceConnection {

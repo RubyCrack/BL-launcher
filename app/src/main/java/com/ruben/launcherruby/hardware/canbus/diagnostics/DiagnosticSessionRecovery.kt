@@ -24,24 +24,30 @@ internal object DiagnosticSessionRecovery {
             .sortedBy { it.lastModified() }
     }
 
-    fun recoverStoredSessions(context: Context, files: List<File>) {
+    fun recoverStoredSessions(
+        context: Context,
+        files: List<File>,
+        protectionCache: MutableMap<String, Boolean>? = null
+    ) {
         var generalRetryAvailable = true
         val preferred by lazy(LazyThreadSafetyMode.NONE) { DiagnosticLogStorage.preferredTreeStatus(context) }
         files.forEach { file ->
             if (DiagnosticLogStorage.isPinned(file)) return@forEach
             DiagnosticLogStorage.withPinnedSource(file) {
                 val disposition = classify(file) ?: return@withPinnedSource
-                when {
+                val changed = when {
                     disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
                     disposition.needsExportRetry && generalRetryAvailable -> {
                         generalRetryAvailable = false
                         retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
                     }
-                    disposition.needsPreferredRetry -> {
-                        val destination = preferred
-                        if (destination?.available == true) retryPreferredExport(context, file, destination)
-                    }
+                    disposition.needsPreferredRetry ->
+                        preferred?.takeIf { it.available }?.let { retryPreferredExport(context, file, it) } ?: false
+                    else -> false
                 }
+                // A verified Downloads fallback can still require a preferred-folder retry.
+                protectionCache?.put(file.name, if (changed) classify(file)?.protectsLocalCopy ?: true
+                    else disposition.protectsLocalCopy)
             }
         }
     }
