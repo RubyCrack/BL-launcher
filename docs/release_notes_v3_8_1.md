@@ -1,4 +1,4 @@
-versionCode: 65
+versionCode: 66
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
