@@ -6,8 +6,10 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -23,6 +25,7 @@ import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
+import com.ruben.launcherruby.features.maps.FreeformCaptionCollapseService
 import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
 import com.ruben.launcherruby.features.maps.MapManager
 import kotlinx.coroutines.Job
@@ -43,9 +46,13 @@ class SettingsGpsController(
     private val actualizarEstadoBoton: (TextView?, Boolean) -> Unit
 ) {
 
+    private var boundBinding: TabDisplayGpsBinding? = null
+
     /** Cablea toda la pestaña GPS sobre su binding ya inflado. */
     fun bind(binding: TabDisplayGpsBinding) {
+        boundBinding = binding
         setupSwitches(binding)
+        setupFreeformCaptionAccessibility(binding)
         setupMapStyleSelector(binding)
         setupIntervalSeek(binding)
         setupCoordinatesEditor(binding)
@@ -118,6 +125,8 @@ class SettingsGpsController(
             val freeformDisponible = !cardMapActivo
             binding.tarjetaCardFreeformMap.alpha = if (freeformDisponible) 1f else 0.4f
             setEnabledRecursive(binding.tarjetaCardFreeformMap, freeformDisponible)
+            binding.tarjetaFreeformCaptionAccessibility.alpha = if (freeformDisponible) 1f else 0.4f
+            setEnabledRecursive(binding.tarjetaFreeformCaptionAccessibility, freeformDisponible)
             tarjetasSoloGps.forEach { tarjeta ->
                 tarjeta.alpha = if (gpsActivo) 1f else 0.4f
                 setEnabledRecursive(tarjeta, gpsActivo)
@@ -193,9 +202,34 @@ class SettingsGpsController(
 
     private var activeDialog: androidx.appcompat.app.AlertDialog? = null
 
+    private fun setupFreeformCaptionAccessibility(binding: TabDisplayGpsBinding) {
+        binding.btnFreeformCaptionAccessibility.setOnClickListener {
+            runCatching {
+                activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.onFailure {
+                AlertUtils.show(activity, activity.getString(R.string.card_freeform_caption_open_failed))
+            }
+        }
+        refreshFreeformAccessibilityStatus()
+    }
+
+    fun refreshFreeformAccessibilityStatus() {
+        val binding = boundBinding ?: return
+        val enabled = FreeformCaptionCollapseService.isEnabledInSettings(activity)
+        binding.txtFreeformCaptionStatus.setText(
+            if (enabled) R.string.card_freeform_caption_status_on
+            else R.string.card_freeform_caption_status_off
+        )
+        binding.btnFreeformCaptionAccessibility.setText(
+            if (enabled) R.string.card_freeform_caption_action_manage
+            else R.string.card_freeform_caption_action_enable
+        )
+    }
+
     fun dismissDialogs() {
         activeDialog?.dismiss()
         activeDialog = null
+        boundBinding = null
     }
 
     private fun showFreeformSetupDialog() {

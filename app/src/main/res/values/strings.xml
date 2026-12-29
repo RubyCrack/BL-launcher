@@ -250,6 +250,14 @@
     <string name="card_freeform_map_open_prompt">Toca aquí para abrir el mapa en ventana</string>
     <string name="card_freeform_map_not_ready">Activa Freeform y reinicia la radio para usar el mapa en ventana</string>
     <string name="card_freeform_map_app_missing">No se encontró una app de navegación instalada</string>
+    <string name="freeform_caption_collapse_service_description">Oculta la barra superior de Waze en modo Freeform ajustando su borde izquierdo al contenedor de Card.</string>
+    <string name="card_freeform_caption_setting_title">Ocultar barra superior de Waze</string>
+    <string name="card_freeform_caption_setting_description">Usa el servicio de accesibilidad «BlackBird Freeform» para quitar la barra superior de Android en Waze (sin root).</string>
+    <string name="card_freeform_caption_status_on">Estado: Activado</string>
+    <string name="card_freeform_caption_status_off">Estado: Desactivado</string>
+    <string name="card_freeform_caption_action_enable">Activar</string>
+    <string name="card_freeform_caption_action_manage">Configurar</string>
+    <string name="card_freeform_caption_open_failed">No se pudieron abrir los ajustes de Accesibilidad</string>
     <string name="map_status_map_unconfirmed">Mapa sin confirmar</string>
     <string name="settings_gps_loaded">Coordenadas cargadas; pulsa Guardar para aplicarlas</string>
     <string name="settings_gps_loaded_old">Ubicación de hace %1$d min; puede ser inexacta. Pulsa Guardar para aplicarla</string>

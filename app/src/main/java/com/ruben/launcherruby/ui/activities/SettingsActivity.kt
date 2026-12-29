@@ -513,6 +513,7 @@ class SettingsActivity : AppCompatActivity() {
             if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
                 settingsAndroidTweaksController.refresh()
             }
+            settingsGpsController.refreshFreeformAccessibilityStatus()
         }
         if (ultimaSeccion == SettingsSection.CONNECTIONS.key &&
             settingsConnectionsSectionControllerDelegate.isInitialized()
