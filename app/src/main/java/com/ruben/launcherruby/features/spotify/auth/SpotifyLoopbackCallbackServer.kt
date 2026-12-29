@@ -8,6 +8,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 /** Exists only while an explicit consent transaction is pending. */
 internal class SpotifyLoopbackCallbackServer(
@@ -15,7 +16,8 @@ internal class SpotifyLoopbackCallbackServer(
     private val port: Int = 8888,
     private val timeoutMs: Long = 300_000,
     private val clientTimeoutMs: Int = 2000,
-    private val callbackDispatcher: CoroutineDispatcher = CALLBACK_DISPATCHER
+    private val callbackDispatcher: CoroutineDispatcher = CALLBACK_DISPATCHER,
+    private val acceptPollMs: Int = 5_000
 ) {
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var client: Socket? = null
@@ -46,6 +48,7 @@ internal class SpotifyLoopbackCallbackServer(
                                 return@withContext SpotifyCallbackResult.Expired
                             }
                             server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 16)
+                            server.soTimeout = acceptPollMs.coerceAtLeast(1)
                             if (closed || !coroutineContext.isActive) {
                                 server.close()
                                 currentCoroutineContext().ensureActive()
@@ -54,26 +57,35 @@ internal class SpotifyLoopbackCallbackServer(
                             boundPort = server.localPort
                             onListening()
                             while (coroutineContext.isActive && !closed) {
-                                val socket = server.accept()
+                                val socket = try {
+                                    server.accept()
+                                } catch (_: SocketTimeoutException) {
+                                    if (session.isExpired()) return@withContext SpotifyCallbackResult.Expired
+                                    continue
+                                }
                                 client = socket
-                                if (closed) { socket.close(); break }
-                                val result = try { socket.use {
-                                    it.soTimeout = clientTimeoutMs
-                                    val headers = readHeaders(it)
-                                    val line = headers.firstOrNull()?.split(' ') ?: emptyList()
-                                    val hosts = headers.drop(1).filter { h -> h.substringBefore(':').equals("Host", true) }
-                                    val validHttp = line.size == 3 && line[0] == "GET" && line[2] in setOf("HTTP/1.1", "HTTP/1.0") && hosts.size == 1
-                                    val candidate = if (validHttp)
-                                        session.consume(hosts.single().substringAfter(':').trim(), line[1]) else SpotifyCallbackResult.Invalid
-                                    // Losing the browser response must not lose an already validated code.
-                                    runCatching { respond(it, candidate,
-                                        if (validHttp) session.lastRejection else null) }
-                                    candidate
-                                } } catch (_: IOException) { SpotifyCallbackResult.Invalid }
+                                if (closed) { socket.close(); client = null; break }
+                                var candidate: SpotifyCallbackResult = SpotifyCallbackResult.Invalid
+                                try {
+                                    socket.use {
+                                        it.soTimeout = clientTimeoutMs
+                                        val headers = readHeaders(it)
+                                        val line = headers.firstOrNull()?.split(' ') ?: emptyList()
+                                        val hosts = headers.drop(1).filter { h -> h.substringBefore(':').equals("Host", true) }
+                                        val validHttp = line.size == 3 && line[0] == "GET" && line[2] in setOf("HTTP/1.1", "HTTP/1.0") && hosts.size == 1
+                                        candidate = if (validHttp)
+                                            session.consume(hosts.single().substringAfter(':').trim(), line[1]) else SpotifyCallbackResult.Invalid
+                                        // Losing the browser response must not lose an already validated code.
+                                        runCatching { respond(it, candidate,
+                                            if (validHttp) session.lastRejection else null) }
+                                    }
+                                } catch (_: IOException) {
+                                    // Preserve an already consumed result if socket.close() throws IOException.
+                                }
                                 client = null
-                                if (result != SpotifyCallbackResult.Invalid) {
+                                if (candidate != SpotifyCallbackResult.Invalid) {
                                     close()
-                                    return@withContext result
+                                    return@withContext candidate
                                 }
                             }
                             SpotifyCallbackResult.Expired
@@ -96,29 +108,28 @@ internal class SpotifyLoopbackCallbackServer(
 
     private fun readHeaders(socket: Socket): List<String> {
         val input = socket.getInputStream()
-        val buffer = ByteArray(2048)
-        val bytes = java.io.ByteArrayOutputStream(8192)
+        val buffer = ByteArray(8192)
+        var length = 0
         val deadlineNs = System.nanoTime() + clientTimeoutMs.toLong().coerceAtLeast(1L) * 1_000_000L
-        while (bytes.size() < 8192) {
+        while (length < buffer.size) {
             val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
             if (remainingMs <= 0L) break
             socket.soTimeout = remainingMs.toInt().coerceAtLeast(1)
-            val maxRead = minOf(buffer.size, 8192 - bytes.size())
-            val read = input.read(buffer, 0, maxRead)
+            val prevLength = length
+            val read = input.read(buffer, length, buffer.size - length)
             if (read < 0) break
-            bytes.write(buffer, 0, read)
-            val current = bytes.toByteArray()
-            val endIndex = indexOfHeaderEnd(current)
+            length += read
+            val endIndex = indexOfHeaderEnd(buffer, length, startFrom = maxOf(0, prevLength - 3))
             if (endIndex >= 0) {
-                return current.copyOfRange(0, endIndex).toString(Charsets.US_ASCII)
+                return buffer.copyOfRange(0, endIndex).toString(Charsets.US_ASCII)
                     .split("\r\n").filter { it.isNotEmpty() }
             }
         }
         return emptyList()
     }
 
-    private fun indexOfHeaderEnd(bytes: ByteArray): Int {
-        for (i in 0..bytes.size - 4) {
+    private fun indexOfHeaderEnd(bytes: ByteArray, length: Int, startFrom: Int): Int {
+        for (i in startFrom..length - 4) {
             if (bytes[i] == '\r'.code.toByte() &&
                 bytes[i + 1] == '\n'.code.toByte() &&
                 bytes[i + 2] == '\r'.code.toByte() &&
@@ -188,7 +199,9 @@ internal class SpotifyLoopbackCallbackServer(
 
     fun close() {
         closed = true
-        runCatching { client?.close() }
+        val activeClient = client
+        client = null
+        runCatching { activeClient?.close() }
         runCatching { listener?.close() }
         session.cancel()
     }

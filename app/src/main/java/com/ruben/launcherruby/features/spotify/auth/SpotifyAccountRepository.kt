@@ -40,15 +40,8 @@ internal class SpotifyAccountRepository(
         val owner = account(callback.profileId)
         checkGeneration(owner, callback.generation)
         checkCooldown(owner)
-        try {
-            commit(callback.profileId, owner, callback.generation, gateway.exchange(callback), replacing = true)
-        } catch (failure: SpotifyRequestException) {
-            owner.writes.withLock {
-                checkGeneration(owner, callback.generation)
-                rememberCooldown(owner, failure)
-            }
-            throw failure
-        }
+        val exchanged = guardRateLimit(owner, callback.generation) { gateway.exchange(callback) }
+        commitReplacing(callback.profileId, owner, callback.generation, exchanged)
     }
     suspend fun disconnect(profileId: String) {
         val owner = account(profileId)
@@ -96,22 +89,24 @@ internal class SpotifyAccountRepository(
             hadCredentials = true
             checkGeneration(owner, generation)
             requireScopes(token)
-            if (isExpiredOrClockShifted(token, nowEpochMs())) token = renewed(profileId, owner, generation, token, false)
+            if (isExpiredOrClockShifted(token, nowEpochMs())) {
+                token = renewed(profileId, owner, generation, token, false)
+                currentCoroutineContext().ensureActive()
+            }
             requireScopes(token)
-            val result = try { operation(token.accessToken) } catch (failure: SpotifyRequestException) {
+            val result = try {
+                guardRateLimit(owner, generation) { operation(token.accessToken) }
+            } catch (failure: SpotifyRequestException) {
                 if (failure.failure != SpotifyFailure.RECONNECT_REQUIRED) throw failure
                 token = renewed(profileId, owner, generation, token, true)
+                currentCoroutineContext().ensureActive()
                 requireScopes(token)
-                operation(token.accessToken)
+                guardRateLimit(owner, generation) { operation(token.accessToken) }
             }
             checkGeneration(owner, generation)
             currentCoroutineContext().ensureActive()
             return result
         } catch (failure: SpotifyRequestException) {
-            owner.writes.withLock {
-                checkGeneration(owner, generation)
-                rememberCooldown(owner, failure)
-            }
             if (hadCredentials && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) disconnectIfGeneration(profileId, generation)
             throw failure
         }
@@ -122,29 +117,58 @@ internal class SpotifyAccountRepository(
             checkCooldown(owner)
             val current = owner.writes.withLock { store.read(profile) } ?: throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
             if (current.accessToken != previous.accessToken || (!force && !isExpiredOrClockShifted(current, nowEpochMs()))) return@withLock current
-            val next = gateway.refresh(current)
-            commit(profile, owner, generation, next)
+            val next = guardRateLimit(owner, generation) { gateway.refresh(current) }
+            commitRefresh(profile, owner, generation, next)
             next
         }
 
-    private suspend fun commit(profile: String, owner: Account, generation: Long, credentials: SpotifyCredentials, replacing: Boolean = false) {
-        val caller = currentCoroutineContext()[Job]
-        // A cancelled disk write cannot leave a newly authorized account behind; same-gen refresh must never roll back a rotated token.
+    private suspend inline fun <T> guardRateLimit(owner: Account, generation: Long, block: () -> T): T = try {
+        block()
+    } catch (failure: SpotifyRequestException) {
+        recordRateLimit(owner, generation, failure)
+        throw failure
+    }
+
+    private suspend fun recordRateLimit(owner: Account, generation: Long, failure: SpotifyRequestException) {
+        if (failure.failure != SpotifyFailure.RATE_LIMITED) return
         withContext(NonCancellable) {
             owner.writes.withLock {
                 checkGeneration(owner, generation)
-                if (replacing && caller?.isActive == false) throw CancellationException()
-                val previous = try { store.read(profile) } catch (failure: SpotifyCredentialCorruptionException) {
-                    if (!replacing) throw failure
+                rememberCooldown(owner, failure)
+            }
+        }
+    }
+
+    private suspend fun commitReplacing(profile: String, owner: Account, generation: Long, credentials: SpotifyCredentials) {
+        val caller = currentCoroutineContext()[Job]
+        // A cancelled disk write cannot leave a newly authorized account behind.
+        withContext(NonCancellable) {
+            owner.writes.withLock {
+                checkGeneration(owner, generation)
+                if (caller?.isActive == false) throw CancellationException()
+                val previous = try { store.read(profile) } catch (_: SpotifyCredentialCorruptionException) {
                     store.clear(profile)
                     null
                 }
                 store.write(profile, credentials)
-                if (owner.generation.get() != generation || (replacing && caller?.isActive == false)) {
+                if (owner.generation.get() != generation || caller?.isActive == false) {
                     if (previous == null) store.clear(profile) else store.write(profile, previous)
                     throw CancellationException()
                 }
-                if (replacing) { owner.generation.incrementAndGet(); owner.retryAt.set(Long.MIN_VALUE); invalidated(profile) }
+                owner.generation.incrementAndGet()
+                owner.retryAt.set(Long.MIN_VALUE)
+                invalidated(profile)
+            }
+        }
+    }
+
+    private suspend fun commitRefresh(profile: String, owner: Account, generation: Long, credentials: SpotifyCredentials) {
+        // Same-gen refresh must never roll back a rotated token.
+        withContext(NonCancellable) {
+            owner.writes.withLock {
+                checkGeneration(owner, generation)
+                store.write(profile, credentials)
+                if (owner.generation.get() != generation) throw CancellationException()
             }
         }
     }

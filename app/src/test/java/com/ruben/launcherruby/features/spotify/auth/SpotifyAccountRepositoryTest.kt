@@ -315,4 +315,48 @@ class SpotifyAccountRepositoryTest {
         assertEquals(1, gateway.refreshes)
         assertEquals("renewed", store.values["PAPA"]?.accessToken)
     }
+
+    @Test fun invalidationDuringRefreshWritePreservesRotatedRefreshToken() = runTest {
+        val store = Store().apply { values["PAPA"] = credentials(access = "old-access", expires = 0) }
+        val gateway = object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted) = error("unexpected")
+            override suspend fun refresh(previous: SpotifyCredentials) =
+                SpotifyCredentials("new-access", "rotated-refresh", previous.grantedScopes, 1_000_000)
+            override suspend fun profile(accessToken: String) = error("unexpected")
+            override suspend fun probe(accessToken: String) = error("unexpected")
+        }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        store.onWrite = { store.onWrite = null; repo.invalidatePending("PAPA") }
+        try {
+            repo.probe("PAPA")
+            fail("superseded refresh should cancel")
+        } catch (_: CancellationException) {
+        }
+        assertEquals("rotated-refresh", store.values["PAPA"]?.refreshToken)
+        assertEquals("new-access", store.values["PAPA"]?.accessToken)
+    }
+
+    @Test fun concurrentRefreshRateLimitRecordsCooldownBeforeReleasingRefreshLock() = runTest {
+        val store = Store().apply { values["PAPA"] = credentials(access = "old-access", expires = 0) }
+        val refreshGate = CompletableDeferred<Unit>()
+        var refreshAttempts = 0
+        val gateway = object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted) = error("unexpected")
+            override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials {
+                refreshAttempts++
+                refreshGate.await()
+                throw SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 60)
+            }
+            override suspend fun profile(accessToken: String) = error("unexpected")
+            override suspend fun probe(accessToken: String) = error("unexpected")
+        }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 }, nowElapsedMs = { 0 })
+        val first = async { requestFailure { repo.probe("PAPA") } }
+        val second = async { requestFailure { repo.probe("PAPA") } }
+        yield()
+        refreshGate.complete(Unit)
+        assertEquals(SpotifyFailure.RATE_LIMITED, first.await().failure)
+        assertEquals(SpotifyFailure.RATE_LIMITED, second.await().failure)
+        assertEquals("Second queued caller must observe cooldown before calling refresh()", 1, refreshAttempts)
+    }
 }

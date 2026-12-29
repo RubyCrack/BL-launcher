@@ -77,6 +77,11 @@ internal class SpotifyAuthSession(
         else SpotifyCallbackResult.Accepted(params.getValue("code"), transaction.verifier, transaction.request.profileId, transaction.request.generation)
     }
 
+    @Synchronized fun isExpired(): Boolean {
+        val transaction = pending ?: return true
+        return nowElapsedMs() - transaction.createdAt !in 0 until 300_000L
+    }
+
     @Synchronized fun cancel() { pending = null }
     private fun reject(reason: SpotifyCallbackRejection): SpotifyCallbackResult {
         lastRejection = reason

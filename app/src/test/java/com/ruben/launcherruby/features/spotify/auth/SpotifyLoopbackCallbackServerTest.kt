@@ -270,4 +270,17 @@ class SpotifyLoopbackCallbackServerTest {
             assertEquals(SpotifyCallbackResult.Expired, server.awaitCallback {})
         }
     }
+
+    @Test fun sleepClockExpiryClosesListenerWithoutWaitingForMonotonicTimeout() = runBlocking {
+        var elapsed = 1_000L
+        val session = SpotifyAuthSession(nowElapsedMs = { elapsed })
+        session.prepare("PAPA", 1)
+        val ready = CompletableDeferred<Int>()
+        val server = SpotifyLoopbackCallbackServer(session, port = 0, timeoutMs = 60_000L, acceptPollMs = 20)
+        val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2_000) { ready.await() }
+        elapsed += 300_000L
+        assertEquals(SpotifyCallbackResult.Expired, withTimeout(2_000) { result.await() })
+        assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
+    }
 }
