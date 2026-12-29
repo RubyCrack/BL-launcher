@@ -3,15 +3,16 @@ package com.ruben.launcherruby.features.maps.radar
 internal class RadarCacheProbePolicy {
     private data class Anchor(val latitude: Double, val longitude: Double)
 
-    private var activeZoneAnchor: Anchor? = null
+    // Tracks the center of the last assembled coverage window, not the nearest zone anchor.
+    private var lastCoverageCenter: Anchor? = null
     private var lastMissLocation: Anchor? = null
 
     fun shouldProbe(latitude: Double, longitude: Double): Boolean {
         if (!latitude.isFinite() || !longitude.isFinite()) return false
-        activeZoneAnchor?.let { anchor ->
+        lastCoverageCenter?.let { center ->
             if (
-                radarDistanceMeters(latitude, longitude, anchor.latitude, anchor.longitude) <=
-                RadarCacheStore.ELIGIBILITY_DISTANCE_M
+                radarDistanceMeters(latitude, longitude, center.latitude, center.longitude) <
+                RADAR_QUERY_RADIUS_METERS - RADAR_LOOKAHEAD_M
             ) {
                 return false
             }
@@ -27,18 +28,18 @@ internal class RadarCacheProbePolicy {
         return true
     }
 
-    fun recordHit(anchorLatitude: Double, anchorLongitude: Double) {
-        activeZoneAnchor = Anchor(anchorLatitude, anchorLongitude)
+    fun recordHit(probeLatitude: Double, probeLongitude: Double) {
+        lastCoverageCenter = Anchor(probeLatitude, probeLongitude)
         lastMissLocation = null
     }
 
     fun recordMiss(latitude: Double, longitude: Double) {
-        activeZoneAnchor = null
+        lastCoverageCenter = null
         lastMissLocation = Anchor(latitude, longitude)
     }
 
     fun reset() {
-        activeZoneAnchor = null
+        lastCoverageCenter = null
         lastMissLocation = null
     }
 

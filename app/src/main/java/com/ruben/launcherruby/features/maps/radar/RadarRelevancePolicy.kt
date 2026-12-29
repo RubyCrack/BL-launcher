@@ -7,11 +7,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal enum class RadarProximity { FAR, WITHIN_1KM, WITHIN_500M }
+
 internal data class RadarSelection(
     val record: RadarRecord,
     val distanceMeters: Float,
     val ahead: Boolean
-)
+) {
+    val proximity: RadarProximity get() = when {
+        distanceMeters <= 500f -> RadarProximity.WITHIN_500M
+        distanceMeters <= 1_000f -> RadarProximity.WITHIN_1KM
+        else -> RadarProximity.FAR
+    }
+}
 
 internal class RadarRelevancePolicy {
 
@@ -91,10 +99,14 @@ internal class RadarRelevancePolicy {
             val y = sin(longitudeDeltaRadians) * targetLatitudeCos
             val x = originLatitudeCos * targetLatitudeSin -
                 originLatitudeSin * targetLatitudeCos * cos(longitudeDeltaRadians)
-            val initialBearingDegrees = Math.toDegrees(atan2(y, x)).toFloat()
-            val angularDelta = kotlin.math.abs(
-                GeoMath.shortestAngleDelta(initialBearingDegrees, normalizedBearing)
-            ).toDouble()
+            val angularDelta = if (distanceM == 0.0 || (y == 0.0 && x == 0.0)) {
+                0.0
+            } else {
+                val initialBearingDegrees = Math.toDegrees(atan2(y, x)).toFloat()
+                kotlin.math.abs(
+                    GeoMath.shortestAngleDelta(initialBearingDegrees, normalizedBearing)
+                ).toDouble()
+            }
             if (angularDelta <= coneDegrees) {
                 val angularPenalty = angularDelta / coneDegrees * MAX_ANGULAR_PENALTY_M
                 val score = distanceM + angularPenalty
@@ -109,7 +121,7 @@ internal class RadarRelevancePolicy {
                     forwardScore = score
                 }
             } else if (
-                isWithinDistanceLimit(distanceM, FALLBACK_DISTANCE_M) &&
+                angularDelta <= 90.0 && isWithinDistanceLimit(distanceM, FALLBACK_DISTANCE_M) &&
                 (distanceM < fallbackDistanceM ||
                     (distanceM == fallbackDistanceM && record.id < requireNotNull(fallbackRecord).id))
             ) {
@@ -139,9 +151,9 @@ internal class RadarRelevancePolicy {
     private fun isWithinDistanceLimit(distanceMeters: Double, limitMeters: Double): Boolean =
         distanceMeters <= Math.nextUp(limitMeters)
 
-    private companion object {
+    internal companion object {
         const val EARTH_RADIUS_M = 6_371_000.0
-        const val MAX_CANDIDATE_DISTANCE_M = 5_000.0
+        const val MAX_CANDIDATE_DISTANCE_M = RADAR_LOOKAHEAD_M
         // 0.05 deg latitude (~5.56 km) comfortably exceeds MAX_CANDIDATE_DISTANCE_M.
         const val MAX_BOUNDING_LAT_DELTA_DEG = 0.05
         const val FALLBACK_DISTANCE_M = 500.0

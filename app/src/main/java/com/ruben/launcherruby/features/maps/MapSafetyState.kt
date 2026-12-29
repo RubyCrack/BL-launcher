@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
 
+internal enum class RadarPosition { MISSING, IMPRECISE, FRESH }
+
 object MapSafetyState {
 
     data class RadarInfo(
@@ -20,8 +22,10 @@ object MapSafetyState {
     data class State internal constructor(
         val radar: RadarInfo? = null,
         internal val radarStatus: RadarRuntimeStatus = RadarRuntimeStatus.DISABLED,
-        internal val radarPositionFresh: Boolean = false,
-    )
+        internal val radarPosition: RadarPosition = RadarPosition.MISSING,
+    ) {
+        internal val radarPositionFresh: Boolean get() = radarPosition == RadarPosition.FRESH
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -45,22 +49,25 @@ object MapSafetyState {
         }
     }
 
-    internal fun setRadarPositionFresh(fresh: Boolean) {
+    internal fun setRadarPosition(position: RadarPosition) {
         _state.update { previous ->
-            if (previous.radarPositionFresh == fresh) previous else previous.copy(
-                radarPositionFresh = fresh,
-                radar = if (fresh) previous.radar else null,
+            if (previous.radarPosition == position) previous else previous.copy(
+                radarPosition = position,
+                radar = null,
             )
         }
     }
 
-    fun distanceText(distanceMeters: Float): String =
-        if (distanceMeters >= METERS_IN_KM) {
-            val km = distanceMeters / METERS_IN_KM
+    fun distanceText(distanceMeters: Float): String {
+        if (!distanceMeters.isFinite()) return ""
+        val meters = distanceMeters.coerceAtLeast(0f)
+        return if (meters >= METERS_IN_KM) {
+            val km = meters / METERS_IN_KM
             String.format(java.util.Locale.US, "%.1f km", km)
         } else {
-            "${(distanceMeters / 10f).roundToInt() * 10} m"
+            "${(meters / 10f).roundToInt() * 10} m"
         }
+    }
 
     private const val METERS_IN_KM = 1_000f
 }

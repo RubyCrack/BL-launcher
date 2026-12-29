@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.views
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -70,6 +71,11 @@ class SafeRouteView @JvmOverloads constructor(
         typeface = Typeface.DEFAULT_BOLD
     }
     private val paintValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        color = COLOR_SUB
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val paintStatus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         color = COLOR_SUB
         typeface = Typeface.DEFAULT_BOLD
@@ -267,8 +273,8 @@ class SafeRouteView @JvmOverloads constructor(
             radarTitle = radarTitle,
             radarDistance = radarDistance,
             radarAhead = radarAhead,
-            radarStatus = RadarRuntimeStatus.DISABLED,
-            positionFresh = true,
+            radarStatus = if (radarTitle != null && radarDistance != null) RadarRuntimeStatus.READY else RadarRuntimeStatus.DISABLED,
+            position = RadarPosition.FRESH,
             rangeKm = rangeKm,
             recordingBadge = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive, combinedPhase)
         )
@@ -279,12 +285,12 @@ class SafeRouteView @JvmOverloads constructor(
         radarDistance: String?,
         radarAhead: Boolean,
         radarStatus: RadarRuntimeStatus,
-        positionFresh: Boolean,
+        position: RadarPosition,
         rangeKm: Int = UNKNOWN_RANGE_KM,
         recordingBadge: SafeRouteLogBadgeState = SafeRouteLogBadgeState.IDLE
     ) {
         val nextRadar = SafeRouteRadarPresentation.resolve(
-            radarStatus, radarTitle, radarDistance, radarAhead, positionFresh
+            radarStatus, radarTitle, radarDistance, radarAhead, position
         )
         val nextBadgeState = recordingBadge
         val radarChanged = radarPresentation != nextRadar || this.radarAhead != radarAhead
@@ -342,6 +348,7 @@ class SafeRouteView @JvmOverloads constructor(
             radarAhead -> ahead
             else -> primary
         }
+        paintStatus.color = secondary
         paintSub.color = if (radarAhead) ahead else secondary
     }
 
@@ -444,6 +451,7 @@ class SafeRouteView @JvmOverloads constructor(
         val subTextSize = if (compact) 10.5f * density else 12f * density
         paintTitle.textSize = if (compact) 11f * density else 12f * density
         paintValue.textSize = if (compact) 26f * density else (h * 0.17f).coerceIn(28f * density, 36f * density)
+        paintStatus.textSize = if (compact) 13.5f * density else 18f * density
         paintSub.textSize = subTextSize
         paintSubDim.textSize = subTextSize
         paintRangeText.textSize = if (compact) 11f * density else 15f * density
@@ -476,7 +484,7 @@ class SafeRouteView @JvmOverloads constructor(
             canvas.drawText(if (radarAhead) "▲ DELANTE" else "CERCANO", cx, centerY + 15f * d, paintSub)
             canvas.drawText(radarSecondaryText, cx, centerY + 29f * d, paintSubDim)
         } else {
-            canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
+            canvas.drawText(radarPrimaryText, cx, centerY, paintStatus)
         }
 
         drawBadge(canvas)
@@ -503,7 +511,7 @@ class SafeRouteView @JvmOverloads constructor(
             canvas.drawText(radarSecondaryText, cx, titleDescY, paintSubDim)
         } else {
             val valY = (h * 0.42f).coerceIn(68f * d, 92f * d)
-            canvas.drawText(radarPrimaryText, cx, valY, paintValue)
+            canvas.drawText(radarPrimaryText, cx, valY, paintStatus)
         }
 
         val rangeY = (h * 0.67f).coerceIn(108f * d, 146f * d)
@@ -568,7 +576,14 @@ class SafeRouteView @JvmOverloads constructor(
         radarPrimaryText = if (radarPresentation.hasRadar) {
             radarPresentation.primaryText
         } else {
-            ellipsize(radarPresentation.primaryText, paintValue, maxWidth)
+            val baseSize = if (compact) 13.5f * density else 18f * density
+            val minSize = if (compact) 10.5f * density else 13f * density
+            paintStatus.textSize = baseSize
+            val measured = paintStatus.measureText(radarPresentation.primaryText)
+            if (measured > maxWidth && measured > 0f && maxWidth < Float.MAX_VALUE) {
+                paintStatus.textSize = (baseSize * (maxWidth / measured)).coerceIn(minSize, baseSize)
+            }
+            ellipsize(radarPresentation.primaryText, paintStatus, maxWidth)
         }
         radarSecondaryText = radarPresentation.secondaryText?.let { title ->
             ellipsize(title, paintSubDim, maxWidth)

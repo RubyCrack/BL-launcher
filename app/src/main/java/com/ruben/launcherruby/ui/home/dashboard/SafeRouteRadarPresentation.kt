@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 
 /**
@@ -24,6 +25,11 @@ internal data class SafeRouteRadarPresentation(
     }
 
     companion object {
+        private val IMPRECISE_GPS = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "GPS IMPRECISO",
+            accessibilityText = "GPS IMPRECISO"
+        )
         private val NO_GPS = SafeRouteRadarPresentation(
             hasRadar = false,
             primaryText = "SIN POSICIÓN GPS",
@@ -60,10 +66,11 @@ internal data class SafeRouteRadarPresentation(
             radarTitle: String?,
             radarDistance: String?,
             radarAhead: Boolean = false,
-            positionFresh: Boolean = true
+            position: RadarPosition = RadarPosition.FRESH
         ): SafeRouteRadarPresentation {
-            if (status != RadarRuntimeStatus.DISABLED && !positionFresh) {
-                return NO_GPS
+            if (status == RadarRuntimeStatus.DISABLED) return STATUS_DISABLED
+            if (position != RadarPosition.FRESH) {
+                return if (position == RadarPosition.IMPRECISE) IMPRECISE_GPS else NO_GPS
             }
             if (radarTitle != null && radarDistance != null) {
                 val direction = if (radarAhead) "RADAR DELANTE" else "RADAR CERCANO"

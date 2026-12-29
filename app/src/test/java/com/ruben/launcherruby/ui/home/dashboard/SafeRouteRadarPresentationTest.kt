@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SafeRouteRadarPresentationTest {
+
+    @Test
+    fun disabledOverridesSelectionAndNonFreshPosition() {
+        val presentation = SafeRouteRadarPresentation.resolve(
+            status = RadarRuntimeStatus.DISABLED,
+            radarTitle = "Radar 50",
+            radarDistance = "300 m",
+            position = RadarPosition.IMPRECISE
+        )
+
+        assertFalse(presentation.hasRadar)
+        assertEquals("RADARES DESACTIVADOS", presentation.primaryText)
+    }
 
     @Test
     fun disabledExplainsThatRadarsAreDisabled() {
@@ -104,7 +118,7 @@ class SafeRouteRadarPresentationTest {
             status = RadarRuntimeStatus.READY,
             radarTitle = "Radar 50",
             radarDistance = "300 m",
-            positionFresh = false
+            position = RadarPosition.MISSING
         )
 
         assertFalse(presentation.hasRadar)
@@ -118,13 +132,22 @@ class SafeRouteRadarPresentationTest {
             status = RadarRuntimeStatus.STALE_CACHE,
             radarTitle = "Radar 50",
             radarDistance = "300 m",
-            positionFresh = true
+            position = RadarPosition.FRESH
         )
 
         assertTrue(presentation.hasRadar)
         assertEquals("300 m", presentation.primaryText)
         assertEquals("RADAR EN CACHÉ", presentation.headerText)
         assertTrue(presentation.accessibilityText.contains("DATOS EN CACHÉ"))
+    }
+
+    @Test fun imprecisePositionHidesAnyPreviousDistance() {
+        val state = SafeRouteRadarPresentation.resolve(
+            RadarRuntimeStatus.READY, "Radar", "250 m", position = RadarPosition.IMPRECISE
+        )
+        assertFalse(state.hasRadar)
+        assertEquals("GPS IMPRECISO", state.primaryText)
+        assertTrueContentDescriptionContains(state, "GPS IMPRECISO")
     }
 
     private fun assertTrueContentDescriptionContains(

@@ -10,10 +10,13 @@ import org.junit.Test
 class RadarOverlayPolicyTest {
 
     @Test
-    fun `candidate must be inside threshold and closer than current selection`() {
-        assertTrue(isCloserRadar(distance = 0.004, currentMinimum = 0.006, threshold = 0.009))
-        assertFalse(isCloserRadar(distance = 0.010, currentMinimum = 0.020, threshold = 0.009))
-        assertFalse(isCloserRadar(distance = 0.007, currentMinimum = 0.006, threshold = 0.009))
+    fun selectedCameraKeepsASlotEvenWithEighteenCloserRearMarkers() {
+        val behind = (1L..18L).map { radar(it, 40.0 - it / 100000.0, -3.0, "Rear") }
+        val active = radar(30, 40.005, -3.0, "Ahead")
+        val visible = NearbyRadarDisplayPolicy.select(behind + active, 40.0, -3.0, active)
+        assertEquals(18, visible.size)
+        assertTrue(active in visible)
+        assertEquals(1, visible.count { it.id == active.id })
     }
 
     @Test

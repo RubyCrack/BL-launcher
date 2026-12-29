@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps.radar
 
+import com.ruben.launcherruby.core.time.ClockSanity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,6 +8,48 @@ import org.junit.Test
 class RadarCanonicalizerTest {
 
     private val canonicalizer = RadarCanonicalizer()
+
+    @Test fun newerOverlapWinsEvenWhenTheOlderCenterIsCloser() {
+        val base = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS
+        val old = radar(1, 0.01, 0.0)
+        val current = radar(2, 0.01, 0.0)
+        val primary = RadarCacheZone(0.0, 0.0, base + 10_000L, listOf(old))
+        val neighbor = RadarCacheZone(0.05, 0.0, base + 20_000L, listOf(current))
+        val hit = RadarCacheHit(primary, 0.0, RadarCacheAge(RadarCacheAgeStatus.FRESH, 1L), listOf(neighbor))
+        val canonicalizer = RadarCanonicalizer()
+        assertEquals(listOf(current), canonicalizer.coverage(hit, 0.0, 0.0))
+        val cleared = hit.copy(neighbors = listOf(neighbor.copy(records = emptyList())))
+        assertEquals(emptyList<RadarRecord>(), canonicalizer.coverage(cleared, 0.0, 0.0))
+    }
+
+    @Test fun implausibleOrNullTimestampsCannotSuppressOverlappingZones() {
+        val plausibleTs = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 100_000L
+        val oldRtc2018 = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS - 1_000L
+        val futureRtc = ClockSanity.MAX_PLAUSIBLE_EPOCH_MS + 1_000L
+        val camPlausible = radar(1, 0.01, 0.0)
+        val cam2018 = radar(2, 0.02, 0.0)
+        val camNull = radar(3, 0.03, 0.0)
+        val camFuture = radar(4, 0.04, 0.0)
+        val primary = RadarCacheZone(0.0, 0.0, oldRtc2018, listOf(cam2018))
+        val neighbors = listOf(
+            RadarCacheZone(0.0, 0.0, plausibleTs, listOf(camPlausible)),
+            RadarCacheZone(0.0, 0.0, null, listOf(camNull)),
+            RadarCacheZone(0.0, 0.0, futureRtc, listOf(camFuture))
+        )
+        val hit = RadarCacheHit(primary, 0.0, RadarCacheAge(RadarCacheAgeStatus.UNKNOWN, null), neighbors)
+        assertEquals(listOf(1L, 2L, 3L, 4L), canonicalizer.coverage(hit, 0.0, 0.0).map { it.id })
+    }
+
+    @Test fun overlappingZonesRespect2000RecordCapAndCrossZoneProximityDedup() {
+        val ts = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 10_000L
+        val zone1 = RadarCacheZone(0.0, 0.0, ts, (1..1_500).map { radar(it.toLong(), it * 0.000_05, 0.0, "Radar") })
+        val zone2 = RadarCacheZone(0.0, 0.0, ts, (1_501..2_500).map { radar(it.toLong(), it * 0.000_05, 0.0, "Radar") } +
+            listOf(radar(9_999L, 0.000_05, 0.0, "Radar · 90 km/h")))
+        val hit = RadarCacheHit(zone1, 0.0, RadarCacheAge(RadarCacheAgeStatus.FRESH, 1L), listOf(zone2))
+        val result = canonicalizer.coverage(hit, 0.0, 0.0)
+        assertTrue(result.size <= 2_000)
+        assertEquals("Radar · 90 km/h", result.first { it.id == 1L }.title)
+    }
 
     @Test
     fun `invalid coordinates are discarded while inclusive limits remain valid`() {

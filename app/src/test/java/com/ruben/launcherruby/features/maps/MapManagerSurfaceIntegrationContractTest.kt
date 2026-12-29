@@ -61,8 +61,8 @@ class MapManagerSurfaceIntegrationContractTest {
     fun facadeForwardsImmutableRadarRecordsAndAnimationOnly() {
         assertTrue(source.contains("fun updateRadarRecords(records: List<RadarRecord>)"))
         assertTrue(source.contains("radarCoordinator.updateRecords(records)"))
-        assertTrue(source.contains("fun animateNearbyRadar(location: Location)"))
-        assertTrue(source.contains("radarCoordinator.animateNearby(location)"))
+        assertTrue(source.contains("fun updateRadarSelection(record: RadarRecord?)"))
+        assertTrue(source.contains("radarCoordinator.updateSelection(record)"))
         assertFalse(source.contains("RadarRepository"))
         assertFalse(source.contains("RadarCacheStore"))
         assertFalse(source.contains("queryIfNeeded"))

@@ -49,7 +49,7 @@ class HomeRadarRuntimeIntegrationContractTest {
 
         val forwarding = sourceMethod("private fun forwardRadarLocation")
         assertTrue(forwarding.contains("runtime?.onLocation("))
-        assertTrue(forwarding.contains("output?.onRadarLocation?.invoke(location)"))
+        assertTrue(forwarding.contains("showRadarSelection(snapshot)"))
         assertFalse(forwarding.contains("mapManager ?: return"))
     }
 
@@ -152,7 +152,7 @@ class HomeRadarRuntimeIntegrationContractTest {
         assertTrue(telemetry.contains("onFixExpired = ::expireGpsPosition"))
         assertTrue(sourceMethod("private fun expireGpsPosition").contains("expireRadarPosition()"))
         val forwarding = sourceMethod("private fun forwardRadarLocation")
-        val freshness = forwarding.indexOf("MapSafetyState.setRadarPositionFresh(true)")
+        val freshness = forwarding.indexOf("MapSafetyState.setRadarPosition(RadarPosition.FRESH)")
         val selection = forwarding.indexOf("runtime?.onLocation(")
         assertTrue(freshness >= 0)
         assertTrue("The next position must be marked fresh before radar selection", freshness < selection)

@@ -6,7 +6,6 @@ import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.location.Location
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -25,9 +24,6 @@ import kotlinx.coroutines.*
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
-
-internal fun isCloserRadar(distance: Double, currentMinimum: Double, threshold: Double): Boolean =
-    distance < threshold && distance < currentMinimum
 
 internal fun clearRadarRippleIfRemoved(
     currentRippleRadarId: Long,
@@ -106,8 +102,7 @@ class RadarOverlayManager(private val context: Context) {
     private val pendientes = mutableListOf<Runnable>()
     private class InfoMarcador(
         val marker: Marker,
-        var record: RadarRecord,
-        var pos: LatLng
+        var record: RadarRecord
     )
     private val marcadores = mutableMapOf<Long, InfoMarcador>()
     private var updateJob: Job? = null
@@ -134,7 +129,6 @@ class RadarOverlayManager(private val context: Context) {
     companion object {
         private const val MS_ENTRE_MARCADORES  = 16L
         private const val MARCADORES_POR_TICK  = 5
-        private const val RADAR_RIPPLE_MAX_DISTANCE_DEG = 0.009
         private const val RIPPLE_FRAME_INTERVAL_MIN_MS = 100L
         private const val TAG                  = "RadarOverlayManager"
     }
@@ -230,7 +224,6 @@ class RadarOverlayManager(private val context: Context) {
             if (update.positionChanged) {
                 val position = LatLng(record.latitude, record.longitude)
                 if (runGms("marker.position") { markerInfo.marker.position = position } != null) {
-                    markerInfo.pos = position
                     if (currentRippleRadarId == record.id) {
                         rippleCircle?.let { circle -> runGms("circle.center") { circle.center = position } }
                     }
@@ -332,7 +325,7 @@ class RadarOverlayManager(private val context: Context) {
                             .flat(false)
                     )
                 }?.let { marker ->
-                    marcadores[info.id] = InfoMarcador(marker, info, position)
+                    marcadores[info.id] = InfoMarcador(marker, info)
                 }
             }
         }
@@ -378,33 +371,17 @@ class RadarOverlayManager(private val context: Context) {
         if (!activas) stopRadarRipple()
     }
 
-    fun animarRadarCercano(map: GoogleMap, location: Location) {
-        if (liberado.get() || marcadores.isEmpty() || !animacionesDecorativas) return
-        var nearestId = -1L
-        var nearestPos: LatLng? = null
-        var minimumDistance = Double.MAX_VALUE
-        val latitude = location.latitude
-        val longitude = location.longitude
-
-        for ((id, info) in marcadores) {
-            val dLat = info.record.latitude - latitude
-            val dLng = info.record.longitude - longitude
-            val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
-            if (isCloserRadar(dist, minimumDistance, RADAR_RIPPLE_MAX_DISTANCE_DEG)) {
-                minimumDistance = dist
-                nearestId = id
-                nearestPos = info.pos
-            }
-        }
-        val position = nearestPos ?: run {
+    fun animarRadarCercano(map: GoogleMap, record: RadarRecord?) {
+        if (liberado.get()) return
+        if (record == null) {
             clearRadarRipple()
             return
         }
-        if (currentRippleRadarId == nearestId) return
-
+        if (!animacionesDecorativas) return
+        if (currentRippleRadarId == record.id) return
         clearRadarRipple()
-        val circle = createRippleCircle(map, position) ?: return
-        currentRippleRadarId = nearestId
+        val circle = createRippleCircle(map, LatLng(record.latitude, record.longitude)) ?: return
+        currentRippleRadarId = record.id
         rippleCircle = circle
         startRippleAnimator()
     }

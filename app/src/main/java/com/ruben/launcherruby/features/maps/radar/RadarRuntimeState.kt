@@ -25,10 +25,12 @@ internal sealed interface RadarRuntimeEvent {
         val records: List<RadarRecord>,
         val stale: Boolean,
         val nowElapsedMs: Long,
+        val selection: RadarSelection? = null,
     ) : RadarRuntimeEvent
     data class NetworkDelivered(
         val records: List<RadarRecord>,
         val nowElapsedMs: Long,
+        val selection: RadarSelection? = null,
     ) : RadarRuntimeEvent
     data class NetworkFailed(
         val reason: String,

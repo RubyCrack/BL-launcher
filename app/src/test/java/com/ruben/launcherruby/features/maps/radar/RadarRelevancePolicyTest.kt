@@ -15,6 +15,14 @@ class RadarRelevancePolicyTest {
     private val origin = GeoCoordinate(0.0, 0.0)
 
     @Test
+    fun `coincident camera at zero metres is detected ahead on southern heading`() {
+        val result = policy.select(origin, bearingDegrees = 180f, speedKmh = 90f, records = listOf(radarNorth(1, 0.0)))
+        assertEquals(1L, result?.record?.id)
+        assertTrue(requireNotNull(result).ahead)
+        assertEquals(0f, result.distanceMeters, 0.001f)
+    }
+
+    @Test
     fun `candidate at five kilometres is eligible and farther candidate is rejected`() {
         val atLimit = radarNorth(1, 5_000.0)
         val outside = radarNorth(2, 5_000.1)
@@ -77,15 +85,12 @@ class RadarRelevancePolicyTest {
     }
 
     @Test
-    fun `nearby non-forward fallback is inclusive at five hundred metres`() {
-        val atBoundary = radarSouth(1, 500.0)
-        val outsideBoundary = radarSouth(2, 500.1)
-
-        val boundaryResult = policy.select(origin, 0f, 30f, listOf(atBoundary))
-
-        assertEquals(1L, boundaryResult?.record?.id)
-        assertFalse(requireNotNull(boundaryResult).ahead)
-        assertNull(policy.select(origin, 0f, 30f, listOf(outsideBoundary)))
+    fun passedCameraIsExcludedButLateralFallbackStillWorks() {
+        val behind = radarSouth(1, 15.0)
+        val lateral = radarNorth(2, 500.0)
+        assertNull(policy.select(origin, 0f, 30f, listOf(behind)))
+        assertFalse(requireNotNull(policy.select(origin, 85f, 30f, listOf(lateral))).ahead)
+        assertNull(policy.select(origin, 85f, 30f, listOf(radarNorth(3, 500.1))))
     }
 
     @Test

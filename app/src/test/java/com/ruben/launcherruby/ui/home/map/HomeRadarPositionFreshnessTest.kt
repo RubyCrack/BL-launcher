@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.map
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.app.Application
 import android.content.Context
 import android.location.Location
@@ -87,12 +88,30 @@ class HomeRadarPositionFreshnessTest {
                 fixture.emit(100f)
             }
             assertEquals("Fusion correctly rejected all inaccurate positions", 1, fixture.acceptedPositions)
+            assertEquals(RadarPosition.IMPRECISE, MapSafetyState.state.value.radarPosition)
+            assertTrue("Map expiry must fire under continuous inaccurate GPS", fixture.mapExpiredCount >= 1)
             assertFalse("Old accepted position stays fresh after 30s of rejected GPS", MapSafetyState.state.value.radarPositionFresh)
             assertNull(MapSafetyState.state.value.radar)
         } finally { fixture.close() }
     }
 
-    private class Fixture {
+    @Test fun poorGpsWithoutMapFusionHidesTheOldWarningUntilAValidFix() {
+        val fixture = Fixture(fusionEnabled = false)
+        try {
+            fixture.emit(5f)
+            assertNotNull(MapSafetyState.state.value.radar)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            fixture.emit(800f)
+            assertEquals(RadarPosition.IMPRECISE, MapSafetyState.state.value.radarPosition)
+            assertNull(MapSafetyState.state.value.radar)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            fixture.emit(5f)
+            assertTrue(MapSafetyState.state.value.radarPositionFresh)
+            assertNotNull(MapSafetyState.state.value.radar)
+        } finally { fixture.close() }
+    }
+
+    private class Fixture(fusionEnabled: Boolean = true) {
         private val context = RuntimeEnvironment.getApplication()
         @Suppress("UNCHECKED_CAST")
         private val health = LauncherEventBus.javaClass.getDeclaredField("_health").apply { isAccessible = true }
@@ -101,12 +120,18 @@ class HomeRadarPositionFreshnessTest {
         private val gps = DrivingActionSignals.javaClass.getDeclaredField("gps").apply { isAccessible = true }
         private val savedGps = gps.get(DrivingActionSignals)
         var acceptedPositions = 0
-        private val coordinator = HomeTelemetryCoordinator()
+        var mapExpiredCount = 0
+        private val coordinator = HomeTelemetryCoordinator().also {
+            val field = HomeTelemetryCoordinator::class.java.getDeclaredField("output").apply { isAccessible = true }
+            field.set(it, HomeTelemetryCoordinator.Output(onMapPositionExpired = { mapExpiredCount++ }))
+        }
         private val forwarding = HomeTelemetryCoordinator::class.java.getDeclaredMethod(
             "forwardRadarLocation", Location::class.java, Boolean::class.javaPrimitiveType
         ).apply { isAccessible = true }
+        private val rejecting = HomeTelemetryCoordinator::class.java.getDeclaredMethod("rejectRadarFix")
+            .apply { isAccessible = true }
         private val fusion = HomeMapFusionController(
-            isFusionEnabled = { true }, vehicleSpeedSample = { null },
+            isFusionEnabled = { fusionEnabled }, vehicleSpeedSample = { null },
             applyRealLocation = {
                 acceptedPositions++
                 forwarding.invoke(coordinator, it, false)
@@ -116,9 +141,13 @@ class HomeRadarPositionFreshnessTest {
         )
         val controller = HomeLocationStatusController(
             context, context.getSharedPreferences("non-cold-radar-audit", Context.MODE_PRIVATE),
-            isActivityDestroyed = { false }, updateGpsSpeed = {}, updateMapPosition = fusion::onGpsLocation,
+            isActivityDestroyed = { false }, updateGpsSpeed = {},
+            updateMapPosition = { loc ->
+                if (!loc.hasAccuracy() || loc.accuracy !in 0f..50f) rejecting.invoke(coordinator)
+                fusion.onGpsLocation(loc)
+            },
             updateWeatherPosition = {}, updateGnssQuality = fusion::onGnssQualityChanged,
-            onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
+            onFixExpired = { MapSafetyState.setRadarPosition(RadarPosition.MISSING) },
             registerGnss = { _, _, _ -> false }, sendAgpsCommand = { _, _ -> }
         )
         private val listener = Class.forName("${HomeLocationStatusController::class.java.name}\$SafeLocationListener")
@@ -128,7 +157,7 @@ class HomeRadarPositionFreshnessTest {
             ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
             health.value = savedHealth.copy(lastGpsFixAtMs = 0L)
             gps.set(DrivingActionSignals, null)
-            MapSafetyState.setRadarPositionFresh(false)
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
             controller.javaClass.getDeclaredField("locationListener").apply { isAccessible = true }.set(controller, listener)
         }
         fun emit(accuracyM: Float, ageMs: Long = 0L) = listener.onLocationChanged(Location("audit").apply {
@@ -145,7 +174,8 @@ class HomeRadarPositionFreshnessTest {
             fusion.stop()
             health.value = savedHealth
             gps.set(DrivingActionSignals, savedGps)
-            MapSafetyState.setRadarPositionFresh(false)
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
+            MapSafetyState.updateRadar(null, RadarRuntimeStatus.DISABLED)
         }
     }
 }

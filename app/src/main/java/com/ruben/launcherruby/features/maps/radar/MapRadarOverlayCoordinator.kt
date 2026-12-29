@@ -10,10 +10,10 @@ import kotlin.math.cos
 /** Keeps the optional map overlay small while leaving the headless radar dataset untouched. */
 internal object NearbyRadarDisplayPolicy {
     const val MAX_VISIBLE_RADARS = 18
-    private const val SEARCH_RADIUS_METERS = 5_000.0
+    private const val SEARCH_RADIUS_METERS = RADAR_LOOKAHEAD_M
     private const val METERS_PER_DEGREE = 111_320.0
 
-    fun select(records: List<RadarRecord>, latitude: Double, longitude: Double): List<RadarRecord> {
+    fun select(records: List<RadarRecord>, latitude: Double, longitude: Double, active: RadarRecord? = null): List<RadarRecord> {
         if (!GeoMath.isValidCoordinate(latitude, longitude)) return emptyList()
         val longitudeScale = cos(Math.toRadians(latitude))
         val maxDistanceSquared = SEARCH_RADIUS_METERS * SEARCH_RADIUS_METERS
@@ -50,6 +50,10 @@ internal object NearbyRadarDisplayPolicy {
             selectedCount = newCount
         }
 
+        if (active != null && selectedRecords.none { it?.id == active.id } && records.contains(active)) {
+            selectedCount = (selectedCount + 1).coerceAtMost(MAX_VISIBLE_RADARS)
+            selectedRecords[selectedCount - 1] = active
+        }
         return List(selectedCount) { selectedRecords[it]!! }
     }
 }
@@ -122,6 +126,7 @@ internal class MapRadarOverlayCoordinator(
     private var latestLongitude = Double.NaN
     private var selectionLatitude = Double.NaN
     private var selectionLongitude = Double.NaN
+    private var active: RadarRecord? = null
     private var visibleRecords: List<RadarRecord> = emptyList()
 
     fun attachMap(map: GoogleMap) {
@@ -147,9 +152,9 @@ internal class MapRadarOverlayCoordinator(
 
     fun updateLocation(location: Location) {
         if (!state.acceptsUpdates) return
+        if (!location.isUsableForRadar()) return
         val lat = location.latitude
         val lng = location.longitude
-        if (!GeoMath.isValidCoordinate(lat, lng)) return
         if (latestLatitude == lat && latestLongitude == lng) return
         latestLatitude = lat
         latestLongitude = lng
@@ -159,10 +164,27 @@ internal class MapRadarOverlayCoordinator(
         refreshVisibleRecords(state.latestRecords, force = false)
     }
 
-    fun animateNearby(location: Location) {
-        if (!state.canRunDecorativeMotion) return
-        attachedMap?.get()?.let { map ->
-            overlayManager.animarRadarCercano(map, location)
+    fun expireLocation() {
+        if (!state.acceptsUpdates) return
+        latestLatitude = Double.NaN
+        latestLongitude = Double.NaN
+        selectionLatitude = Double.NaN
+        selectionLongitude = Double.NaN
+        active = null
+        signalSelection()
+        refreshVisibleRecords(state.latestRecords, force = true)
+    }
+
+    fun updateSelection(record: RadarRecord?) {
+        if (!state.acceptsUpdates || active == record) return
+        active = record
+        refreshVisibleRecords(state.latestRecords, force = false)
+        signalSelection()
+    }
+
+    private fun signalSelection() {
+        if (state.canRunDecorativeMotion || active == null) {
+            attachedMap?.get()?.let { overlayManager.animarRadarCercano(it, active) }
         }
     }
 
@@ -194,6 +216,7 @@ internal class MapRadarOverlayCoordinator(
 
     private fun applyDecorativeMotion() {
         overlayManager.setAnimacionesDecorativas(state.canRunDecorativeMotion)
+        signalSelection()
     }
 
     fun release() {
@@ -203,6 +226,7 @@ internal class MapRadarOverlayCoordinator(
         latestLongitude = Double.NaN
         selectionLatitude = Double.NaN
         selectionLongitude = Double.NaN
+        active = null
         visibleRecords = emptyList()
         overlayManager.liberar()
     }
@@ -214,7 +238,7 @@ internal class MapRadarOverlayCoordinator(
         val selected = if (!latestLatitude.isFinite()) {
             emptyList()
         } else {
-            NearbyRadarDisplayPolicy.select(records, latestLatitude, latestLongitude)
+            NearbyRadarDisplayPolicy.select(records, latestLatitude, latestLongitude, active)
         }
         if (!force && selected == visibleRecords) return
         visibleRecords = selected

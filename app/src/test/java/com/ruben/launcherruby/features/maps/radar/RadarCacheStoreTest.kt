@@ -107,7 +107,7 @@ class RadarCacheStoreTest {
     }
 
     @Test
-    fun findsNearestZoneOnlyWhenAnchorIsWithinTwelveKilometres() {
+    fun findsNearestZoneWhileItsCoverageIntersectsTheLookahead() {
         assertTrue(store.put(zone(latitude = 0.0, id = 1L)))
         assertTrue(store.put(zone(latitude = 0.05, id = 2L)))
 
@@ -115,6 +115,7 @@ class RadarCacheStoreTest {
 
         assertEquals(2L, requireNotNull(nearest).zone.records.single().id)
         assertTrue(nearest.distanceMeters in 1_100.0..1_120.0)
+        assertNotNull(store.findNearest(latitude = 0.18, longitude = 0.0, nowWallMs = NOW_MS))
         assertNull(store.findNearest(latitude = 0.20, longitude = 0.0, nowWallMs = NOW_MS))
     }
 
@@ -227,6 +228,20 @@ class RadarCacheStoreTest {
 
         assertTrue(hit.zone.records.isEmpty())
         assertEquals(RadarCacheAgeStatus.FRESH, hit.age.status)
+    }
+
+    @Test
+    fun unknownFieldsInSchemaV1AreSkippedWhileInvalidUnicodeEscapesFailClosed() {
+        val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
+        val record = """{"id":1,"latitude":40.4,"longitude":-3.7,"title":"Radar","extra":{"nested":[1,true,null,"x"]}}"""
+        val zone = """{"latitude":40.4,"longitude":-3.7,"fetchedAtWallMs":$NOW_MS,"records":[$record],"futureFlag":true}"""
+        primary.writeText("""{"version":1,"zones":[$zone],"futureMeta":"ok"}""")
+        val hit = requireNotNull(store.findNearest(40.4, -3.7, NOW_MS))
+        assertEquals(1, hit.zone.records.size)
+        assertEquals("Radar", hit.zone.records.single().title)
+
+        primary.writeText("""{"version":1,"zones":[{"latitude":40.4,"longitude":-3.7,"fetchedAtWallMs":$NOW_MS,"records":[{"id":1,"latitude":40.4,"longitude":-3.7,"title":"\u-001"}]}]}""")
+        assertEquals(null, store.findNearest(40.4, -3.7, NOW_MS))
     }
 
     @Test

@@ -280,6 +280,7 @@ internal class MapCameraController(
     fun updateLocation(location: Location, isReal: Boolean = true) {
         if (released.get()) return
         work?.record(MapWorkEvent.LOCATION_INPUT)
+        if (!GeoMath.isValidCoordinate(location.latitude, location.longitude)) return
         if (!positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)) {
             if (isReal) expireLocation()
             return

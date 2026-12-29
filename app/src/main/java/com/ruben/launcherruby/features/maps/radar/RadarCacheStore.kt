@@ -15,6 +15,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal const val RADAR_QUERY_RADIUS_METERS = 10_000
+internal const val RADAR_LOOKAHEAD_M = 5_000.0
+
 internal data class RadarCacheZone(
     val anchorLatitude: Double,
     val anchorLongitude: Double,
@@ -36,7 +39,9 @@ internal data class RadarCacheAge(
 internal data class RadarCacheHit(
     val zone: RadarCacheZone,
     val distanceMeters: Double,
-    val age: RadarCacheAge
+    val age: RadarCacheAge,
+    val neighbors: List<RadarCacheZone> = emptyList(),
+    val staleNeighbors: Boolean = false
 )
 
 /**
@@ -49,7 +54,8 @@ internal class RadarCacheStore(
     private val temporaryFile = File(directory, TEMPORARY_FILE_NAME)
     private val recoveryFile = File(directory, RECOVERY_FILE_NAME)
     private val recoveryStagingFile = File(directory, "$RECOVERY_FILE_NAME.tmp")
-    private val recentAnchors = synchronized(storageLock) {
+    // Accessed only under storageLock on the storage dispatcher, never during Home construction.
+    private val recentAnchors by lazy(LazyThreadSafetyMode.NONE) {
         val path = directory.toPath().toAbsolutePath().normalize()
         recentAnchorsByDirectory.getOrPut(path) { ArrayDeque(MAX_ZONES) }
     }
@@ -81,10 +87,18 @@ internal class RadarCacheStore(
 
         val zone = zones[nearestIndex]
         recordHitInMemory(zone.anchorLatitude, zone.anchorLongitude)
+        // Include zones that can contribute before the next probe, without persisting the union.
+        val neighbors = zones.filter { other ->
+            other !== zone && radarDistanceMeters(
+                latitude, longitude, other.anchorLatitude, other.anchorLongitude
+            ) <= 2 * RADAR_QUERY_RADIUS_METERS
+        }
         RadarCacheHit(
             zone = zone,
             distanceMeters = nearestDistanceM,
-            age = resolveAge(zone.fetchedAtWallMs, nowWallMs)
+            age = resolveAge(zone.fetchedAtWallMs, nowWallMs),
+            neighbors = neighbors,
+            staleNeighbors = neighbors.any { resolveAge(it.fetchedAtWallMs, nowWallMs).status != RadarCacheAgeStatus.FRESH }
         )
     }
 
@@ -184,7 +198,10 @@ internal class RadarCacheStore(
             true
         }.getOrDefault(false).also { success ->
             deleteQuietly(temporaryFile)
-            if (!success && !primaryFile.exists()) restoreRecovery()
+            if (!success) {
+                deleteQuietly(recoveryStagingFile)
+                if (!primaryFile.exists()) restoreRecovery()
+            }
         }
     }
 
@@ -285,8 +302,8 @@ internal class RadarCacheStore(
         const val RECOVERY_FILE_NAME = "$CACHE_FILE_NAME.recovery"
         const val MAX_CACHE_FILE_BYTES = 4 * 1024 * 1024
         const val STALE_AFTER_MS = 30L * 24L * 60L * 60L * 1_000L
-        const val ELIGIBILITY_DISTANCE_M = 12_000.0
-        // Accepted GPS fixes are capped at 80 m accuracy. 500 m absorbs retry jitter
+        const val ELIGIBILITY_DISTANCE_M = RADAR_QUERY_RADIUS_METERS + RADAR_LOOKAHEAD_M
+        // 500 m absorbs retry jitter
         // conservatively while keeping normal 8 km refresh anchors as distinct MRU zones.
         const val ANCHOR_IDENTITY_DISTANCE_M = 500.0
         private const val MAX_ZONES = 4
@@ -401,7 +418,7 @@ internal class RadarCacheStore(
                             check(zones == null)
                             zones = readArray(MAX_ZONES, ::readZone)
                         }
-                        else -> error("Unsupported root field")
+                        else -> skipValue()
                     }
                 }
                 check(version == SCHEMA_VERSION.toLong())
@@ -451,7 +468,7 @@ internal class RadarCacheStore(
                             check(records == null)
                             records = readArray(MAX_RECORDS_PER_ZONE, ::readRecord)
                         }
-                        else -> error("Unsupported zone field")
+                        else -> skipValue()
                     }
                 }
                 val zone = RadarCacheZone(
@@ -488,7 +505,7 @@ internal class RadarCacheStore(
                             check(title == null)
                             title = readString().also { check(it.length <= MAX_TITLE_CHARS) }
                         }
-                        else -> error("Unsupported record field")
+                        else -> skipValue()
                     }
                 }
                 return RadarRecord(
@@ -560,6 +577,32 @@ internal class RadarCacheStore(
                 }
             }
 
+            private fun skipValue(depth: Int = 0) {
+                check(depth <= 16)
+                skipWhitespace()
+                check(index < input.length)
+                when (input[index]) {
+                    '{' -> {
+                        index++
+                        readMembers { skipValue(depth + 1) }
+                    }
+                    '[' -> {
+                        index++
+                        if (consume(']')) return
+                        while (true) {
+                            skipValue(depth + 1)
+                            if (consume(']')) return
+                            expect(',')
+                        }
+                    }
+                    '"' -> readString()
+                    't' -> check(consumeLiteral("true"))
+                    'f' -> check(consumeLiteral("false"))
+                    'n' -> check(consumeLiteral("null"))
+                    else -> readNumberToken()
+                }
+            }
+
             private fun readEscape(): Char {
                 check(index < input.length)
                 return when (val escaped = input[index++]) {
@@ -573,7 +616,9 @@ internal class RadarCacheStore(
                     't' -> '\t'
                     'u' -> {
                         check(index + 4 <= input.length)
-                        input.substring(index, index + 4).toInt(16).toChar().also { index += 4 }
+                        val hex = input.substring(index, index + 4)
+                        check(hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
+                        hex.toInt(16).toChar().also { index += 4 }
                     }
                     else -> error("Invalid escape $escaped")
                 }

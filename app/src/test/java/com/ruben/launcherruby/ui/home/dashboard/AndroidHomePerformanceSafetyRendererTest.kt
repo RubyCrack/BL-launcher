@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.app.Application
 import android.view.View
 import android.widget.TextView
@@ -119,7 +120,7 @@ class AndroidHomePerformanceSafetyRendererTest {
             radarDistance = "300 m",
             radarAhead = true,
             radarStatus = RadarRuntimeStatus.READY,
-            radarPositionFresh = true,
+            radarPosition = RadarPosition.FRESH,
             rangeKm = 420,
             recordingBadge = badge
         )

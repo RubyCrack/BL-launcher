@@ -120,26 +120,23 @@ class MapRadarOverlayPauseTest {
                 fixture.overlay.actualizar(fixture.map, listOf(first, second))
                 fixture.drainBatches()
                 fixture.overlay.setAnimacionesDecorativas(true)
-                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                fixture.overlay.animarRadarCercano(fixture.map, first)
                 assertEquals(1, fixture.circlesAdded)
                 fixture.finishRipple()
                 assertEquals(1, fixture.circlesRemoved)
-                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                fixture.overlay.animarRadarCercano(fixture.map, first)
                 assertEquals(1, fixture.circlesAdded)
 
-                fixture.location.latitude = 40.005
-                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                fixture.overlay.animarRadarCercano(fixture.map, second)
                 assertEquals(2, fixture.circlesAdded)
                 fixture.overlay.setAnimacionesDecorativas(false)
                 assertEquals(2, fixture.circlesRemoved)
                 fixture.overlay.setAnimacionesDecorativas(true)
-                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                fixture.overlay.animarRadarCercano(fixture.map, second)
                 assertEquals(2, fixture.circlesAdded)
 
-                fixture.location.latitude = 41.0
-                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
-                fixture.location.latitude = 40.005
-                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                fixture.overlay.animarRadarCercano(fixture.map, null)
+                fixture.overlay.animarRadarCercano(fixture.map, second)
                 assertEquals(3, fixture.circlesAdded)
             } finally { fixture.close() }
         }

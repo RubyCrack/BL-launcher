@@ -9,6 +9,7 @@ import okio.ForwardingSource
 import okio.buffer
 import com.ruben.launcherruby.core.net.withClockTolerantTls
 import com.ruben.launcherruby.features.maps.GeoMath
+import com.ruben.launcherruby.features.maps.radar.RADAR_QUERY_RADIUS_METERS
 import com.ruben.launcherruby.features.maps.radar.RadarQuerySource
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -21,19 +22,18 @@ import java.io.Reader
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
 
-private const val RADAR_QUERY_RADIUS_METERS = 10_000
-private val RADAR_QUERY_TEMPLATE = """
-    [out:json][timeout:10];
-    node["highway"="speed_camera"](around:$RADAR_QUERY_RADIUS_METERS,%s,%s);
-    out body;
-""".trimIndent()
-
-internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String =
-    String.format(
-        RADAR_QUERY_TEMPLATE,
-        latitude.toString(),
-        longitude.toString()
-    )
+internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String {
+    val area = "(around:$RADAR_QUERY_RADIUS_METERS,$latitude,$longitude)"
+    return """
+        [out:json][timeout:10];
+        rel["type"="enforcement"]["enforcement"~"^(maxspeed|average_speed|traffic_signals)$"]$area->.controls;
+        (
+          node["highway"="speed_camera"]$area;
+          node(r.controls:"device")$area;
+        );
+        out body;
+    """.trimIndent()
+}
 
 internal fun radarCoordinatesOrNull(
     latitude: Double,

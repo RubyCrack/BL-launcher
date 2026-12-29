@@ -11,11 +11,11 @@ class RadarCacheProbePolicyTest {
         val policy = RadarCacheProbePolicy()
         assertTrue(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
 
-        policy.recordHit(anchorLatitude = 40.0, anchorLongitude = -3.0)
+        policy.recordHit(probeLatitude = 40.0, probeLongitude = -3.0)
 
         assertFalse(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
-        assertFalse(policy.shouldProbe(latitude = 40.10, longitude = -3.0))
-        assertTrue(policy.shouldProbe(latitude = 40.12, longitude = -3.0))
+        assertFalse(policy.shouldProbe(latitude = 40.04, longitude = -3.0))
+        assertTrue(policy.shouldProbe(latitude = 40.05, longitude = -3.0))
     }
 
     @Test
@@ -30,7 +30,7 @@ class RadarCacheProbePolicyTest {
     @Test
     fun resetAllowsTheSameCacheZoneToBeProbedAgain() {
         val policy = RadarCacheProbePolicy()
-        policy.recordHit(anchorLatitude = 40.0, anchorLongitude = -3.0)
+        policy.recordHit(probeLatitude = 40.0, probeLongitude = -3.0)
         assertFalse(policy.shouldProbe(latitude = 40.0, longitude = -3.0))
 
         policy.reset()

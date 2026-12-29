@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.view.View
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.maps.MapSafetyState
@@ -22,7 +23,7 @@ class HomePerformanceSafetyController(
         val radarDistance: String? = null,
         val radarAhead: Boolean = false,
         internal val radarStatus: RadarRuntimeStatus = RadarRuntimeStatus.DISABLED,
-        internal val radarPositionFresh: Boolean = false,
+        internal val radarPosition: RadarPosition = RadarPosition.MISSING,
         val rangeKm: Int = CarTelemetryManager.UNKNOWN_INT,
         internal val recordingBadge: SafeRouteLogBadgeState = SafeRouteLogBadgeState.IDLE
     )
@@ -73,7 +74,7 @@ class HomePerformanceSafetyController(
             radarDistance = radar?.distanceText,
             radarAhead = radar?.ahead == true,
             radarStatus = mapSafetyState.radarStatus,
-            radarPositionFresh = mapSafetyState.radarPositionFresh,
+            radarPosition = mapSafetyState.radarPosition,
             rangeKm = rangeKm,
             recordingBadge = recordingBadge
         )
@@ -126,7 +127,7 @@ class AndroidHomePerformanceSafetyRenderer(
             radarDistance = snapshot.radarDistance,
             radarAhead = snapshot.radarAhead,
             radarStatus = snapshot.radarStatus,
-            positionFresh = snapshot.radarPositionFresh,
+            position = snapshot.radarPosition,
             rangeKm = snapshot.rangeKm,
             recordingBadge = snapshot.recordingBadge
         )

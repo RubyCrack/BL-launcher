@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps.radar
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.location.Location
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
@@ -33,21 +34,85 @@ class RadarRuntimeControllerTest {
             harness.repository.deliverResult(listOf(record))
             harness.drainMain()
             val selected = harness.controller.state.value
-            MapSafetyState.setRadarPositionFresh(true)
+            MapSafetyState.setRadarPosition(RadarPosition.FRESH)
             MapSafetyState.updateRadar(selected.selection, selected.status)
             assertEquals(record.title, MapSafetyState.state.value.radar?.title)
 
-            MapSafetyState.setRadarPositionFresh(false)
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
             assertNull(MapSafetyState.state.value.radar)
             harness.elapsedMs += 16_000L
-            MapSafetyState.setRadarPositionFresh(true)
+            MapSafetyState.setRadarPosition(RadarPosition.FRESH)
             harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
             assertSame(selected, harness.controller.state.value)
             val recovered = harness.controller.state.value
             MapSafetyState.updateRadar(recovered.selection, recovered.status)
             assertEquals(record.title, MapSafetyState.state.value.radar?.title)
         } finally {
-            MapSafetyState.setRadarPositionFresh(false)
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
+            MapSafetyState.updateRadar(null, RadarRuntimeStatus.DISABLED)
+            harness.controller.release()
+        }
+    }
+
+    @Test fun completedQueryAnchorSurvivesStrSleepWithoutRedundantNetworkFetch() {
+        val harness = Harness()
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+            assertEquals(1, harness.repository.queries.size)
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+
+            harness.controller.onPowerChanged(false)
+            harness.controller.onPowerChanged(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+
+            assertEquals(1, harness.repository.queries.size)
+        } finally {
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
+            MapSafetyState.updateRadar(null, RadarRuntimeStatus.DISABLED)
+            harness.controller.release()
+        }
+    }
+
+    @Test fun fiveKmCacheProbeDoesNotDowngradeLiveNetworkReadyOnImplausibleClockOrSupersededNeighbor() {
+        val harness = Harness()
+        val now = com.ruben.launcherruby.core.time.ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 100_000L
+        harness.wallMs = now
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            assertEquals(RadarRuntimeStatus.READY, harness.controller.state.value.status)
+
+            val freshZone = RadarCacheZone(record.latitude, record.longitude, now, listOf(record))
+            val oldSupersededNeighbor = RadarCacheZone(
+                record.latitude + 0.001,
+                record.longitude,
+                now - RadarCacheStore.STALE_AFTER_MS - 1_000L,
+                listOf(record.copy(id = 99L))
+            )
+            harness.cache.nextHit = RadarCacheHit(
+                zone = freshZone,
+                distanceMeters = 5_000.0,
+                age = RadarCacheAge(RadarCacheAgeStatus.UNKNOWN, null),
+                neighbors = listOf(oldSupersededNeighbor),
+                staleNeighbors = true
+            )
+            val fiveKmNorth = location(record.latitude + 0.045, record.longitude)
+            harness.elapsedMs += 1_000L
+            harness.controller.onLocation(fiveKmNorth, null, 60f)
+            harness.drainMain()
+
+            assertEquals(RadarRuntimeStatus.READY, harness.controller.state.value.status)
+            assertEquals(RadarRuntimeSource.NETWORK, harness.controller.state.value.source)
+        } finally {
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
+            MapSafetyState.updateRadar(null, RadarRuntimeStatus.DISABLED)
             harness.controller.release()
         }
     }
@@ -196,7 +261,10 @@ class RadarRuntimeControllerTest {
             harness.controller.onLocation(origin, null, 0f)
             harness.drainMain()
 
-            assertSame(selected, harness.controller.state.value)
+            val timedOut = harness.controller.state.value
+            assertEquals(RadarRuntimeStatus.STALE_CACHE, timedOut.status)
+            assertEquals("network_timeout", timedOut.lastErrorCode)
+            assertEquals(selected.selection, timedOut.selection)
             assertEquals(2, harness.repository.queries.size)
             assertEquals(2, harness.repository.releaseCalls)
         } finally { harness.controller.release() }
@@ -421,7 +489,7 @@ class RadarRuntimeControllerTest {
         harness.controller.onLocation(location(areaB, record.longitude), null, 0f)
         harness.drainMain()
         assertEquals(2, harness.repository.queries.size)
-        assertEquals(1, harness.cache.lookups.size)
+        assertEquals(2, harness.cache.lookups.size)
         assertEquals(sharedRadar, harness.controller.state.value.selection?.record)
 
         harness.repository.deliverError("offline")
@@ -440,7 +508,7 @@ class RadarRuntimeControllerTest {
             harness.drainMain()
         }
         assertEquals(2, harness.repository.queries.size)
-        assertEquals(1, harness.cache.lookups.size)
+        assertEquals(2, harness.cache.lookups.size)
         assertEquals(RadarRuntimeStatus.STALE_CACHE, harness.controller.state.value.status)
         assertEquals(sharedRadar, harness.controller.state.value.selection?.record)
     }
@@ -461,10 +529,10 @@ class RadarRuntimeControllerTest {
     }
 
     @Test
-    fun networkRefreshUsesEightKilometresWhileCacheEligibilityRemainsTwelve() {
-        assertEquals(RefreshCounts(queries = 1, cacheReads = 1), refreshCountsAfterMoving(7_900.0))
-        assertEquals(RefreshCounts(queries = 2, cacheReads = 1), refreshCountsAfterMoving(8_000.0))
-        assertEquals(RefreshCounts(queries = 2, cacheReads = 1), refreshCountsAfterMoving(11_000.0))
+    fun cacheChecksForAdjacentZonesBeforeTheEightKilometreNetworkRefresh() {
+        assertEquals(RefreshCounts(queries = 1, cacheReads = 2), refreshCountsAfterMoving(7_900.0))
+        assertEquals(RefreshCounts(queries = 2, cacheReads = 2), refreshCountsAfterMoving(8_000.0))
+        assertEquals(RefreshCounts(queries = 2, cacheReads = 2), refreshCountsAfterMoving(11_000.0))
     }
 
     @Test
@@ -701,6 +769,91 @@ class RadarRuntimeControllerTest {
         }
     }
 
+    @Test
+    fun successfulQuerySurvivesBriefStopsButExpiresWithItsCoverage() {
+        val harness = Harness()
+        val origin = location(record.latitude, record.longitude)
+        harness.controller.setEnabled(true)
+        harness.controller.onLocation(origin, null, 0f)
+        harness.drainMain()
+        harness.repository.deliverResult(listOf(record))
+        harness.drainMain()
+        repeat(3) {
+            harness.controller.pausePendingWork()
+            harness.elapsedMs += 5_000L
+            harness.controller.onLocation(origin, null, 0f)
+            harness.drainMain()
+        }
+        assertEquals(1, harness.repository.queries.size)
+        assertEquals(1, harness.cache.writes.size)
+        harness.elapsedMs += RadarCacheStore.STALE_AFTER_MS
+        harness.controller.onLocation(origin, null, 0f)
+        assertEquals(2, harness.repository.queries.size)
+        harness.controller.release()
+    }
+
+    @Test
+    fun offlineTripUsesOverlappingZonesBeforePassingTheCamera() {
+        val dir = java.nio.file.Files.createTempDirectory("radar-route").toFile()
+        val store = RadarCacheStore(dir)
+        fun lat(meters: Int) = record.latitude + latitudeForDistance(meters.toDouble())
+        val camera = record.copy(latitude = lat(11_000))
+        val repository = FakeRepository().apply { canQuery = false }
+        var time = 3_000L
+        val runtime = RadarRuntimeController(
+            store, repository, RadarCanonicalizer(), RadarRelevancePolicy(),
+            Dispatchers.Unconfined, Dispatchers.Unconfined, { it() },
+            System::currentTimeMillis, { time }
+        )
+        try {
+            fun save(meters: Int, cameras: List<RadarRecord>) = assertTrue(store.put(
+                RadarCacheZone(lat(meters), record.longitude, System.currentTimeMillis(), cameras)
+            ))
+            save(0, emptyList())
+            save(8_000, listOf(camera))
+            val file = java.io.File(dir, RadarCacheStore.CACHE_FILE_NAME)
+            val original = file.readText()
+            runtime.setEnabled(true)
+            for (meters in 0..11_100 step 25) {
+                time += 1_000L
+                runtime.onLocation(location(lat(meters), record.longitude), 0f, 90f)
+                val selected = runtime.state.value.selection
+                if (meters in 6_025..10_975) {
+                    assertEquals("At $meters m", camera, selected?.record)
+                    assertTrue(requireNotNull(selected).ahead)
+                    assertEquals((11_000 - meters).toFloat(), selected.distanceMeters, 0.1f)
+                }
+                if (meters > 11_000) assertNull(selected)
+            }
+            assertTrue(repository.queries.isEmpty())
+            assertEquals(original, file.readText())
+        } finally {
+            runtime.release()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lostPositionCannotBeRevivedByAnInFlightDownload() {
+        val harness = Harness()
+        harness.cache.nextHit = cacheHit(listOf(record))
+        val runtime = harness.controller
+        try {
+            runtime.setEnabled(true)
+            val origin = location(record.latitude - 0.001, record.longitude)
+            runtime.onLocation(origin, 0f, 90f)
+            harness.drainMain()
+            assertEquals(record, runtime.state.value.selection?.record)
+            runtime.onLocation(location(Double.NaN, record.longitude), 0f, 90f)
+            assertNull(runtime.state.value.selection)
+            harness.repository.deliverResult(listOf(record))
+            harness.drainMain()
+            assertNull(runtime.state.value.selection)
+            runtime.onLocation(origin, 0f, 90f)
+            assertEquals(record, runtime.state.value.selection?.record)
+        } finally { runtime.release() }
+    }
+
     private fun cacheHit(
         records: List<RadarRecord>,
         ageStatus: RadarCacheAgeStatus = RadarCacheAgeStatus.FRESH,
@@ -746,6 +899,7 @@ class RadarRuntimeControllerTest {
         private val latitudeValue: Double,
         private val longitudeValue: Double,
     ) : Location("test") {
+        override fun hasAccuracy(): Boolean = false
         override fun getLatitude(): Double = latitudeValue
         override fun getLongitude(): Double = longitudeValue
     }
@@ -757,6 +911,7 @@ class RadarRuntimeControllerTest {
     ) {
         val repository = FakeRepository()
         val cache = FakeCache()
+        var wallMs = 2_000L
         var elapsedMs = 3_000L
         private val mainQueue = ArrayDeque<() -> Unit>()
         val controller = RadarRuntimeController(
@@ -767,7 +922,7 @@ class RadarRuntimeControllerTest {
             ioDispatcher = ioDispatcher,
             storageDispatcher = storageDispatcher,
             postToMain = { if (immediateMain) it() else mainQueue.addLast(it) },
-            wallClockMs = { 2_000L },
+            wallClockMs = { wallMs },
             elapsedClockMs = { elapsedMs }
         )
 

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps.radar
 
+import com.ruben.launcherruby.core.time.ClockSanity
 import com.ruben.launcherruby.features.maps.GeoMath
 import kotlin.math.cos
 import kotlin.math.floor
@@ -13,6 +14,53 @@ data class RadarRecord(
 )
 
 internal class RadarCanonicalizer {
+
+    internal data class CoverageResult(
+        val records: List<RadarRecord>,
+        val hasSurvivingStaleZone: Boolean
+    )
+
+    fun coverage(hit: RadarCacheHit, latitude: Double, longitude: Double): List<RadarRecord> =
+        coverageWithFreshness(hit, latitude, longitude) { false }.records
+
+    internal fun coverageWithFreshness(
+        hit: RadarCacheHit,
+        latitude: Double,
+        longitude: Double,
+        isZoneStale: (RadarCacheZone) -> Boolean
+    ): CoverageResult {
+        if (hit.neighbors.isEmpty()) {
+            val records = canonicalize(hit.zone.records)
+            return CoverageResult(records, records.isNotEmpty() && isZoneStale(hit.zone))
+        }
+        val zones = (listOf(hit.zone) + hit.neighbors).sortedWith(
+            compareByDescending<RadarCacheZone> { it.plausibleFetchedAt() != null }
+                .thenByDescending { it.plausibleFetchedAt() ?: Long.MIN_VALUE }
+        )
+        val merged = mutableListOf<RadarRecord>()
+        var hasSurvivingStaleZone = false
+        for ((index, zone) in zones.withIndex()) {
+            val zoneTs = zone.plausibleFetchedAt()
+            val zoneStale = isZoneStale(zone)
+            for (camera in canonicalize(zone.records)) {
+                if (radarDistanceMeters(latitude, longitude, camera.latitude, camera.longitude) > RADAR_QUERY_RADIUS_METERS) continue
+                // Only a strictly newer plausible timestamp may supersede an overlapping footprint.
+                if (zoneTs != null && (0 until index).any { newer ->
+                        val other = zones[newer]
+                        val otherTs = other.plausibleFetchedAt()
+                        otherTs != null && otherTs > zoneTs &&
+                            radarDistanceMeters(other.anchorLatitude, other.anchorLongitude,
+                                camera.latitude, camera.longitude) <= RADAR_QUERY_RADIUS_METERS
+                    }) continue
+                merged.add(camera)
+                if (zoneStale) hasSurvivingStaleZone = true
+            }
+        }
+        return CoverageResult(canonicalize(merged), hasSurvivingStaleZone)
+    }
+
+    private fun RadarCacheZone.plausibleFetchedAt(): Long? =
+        fetchedAtWallMs?.takeUnless(ClockSanity::isImplausible)
 
     fun canonicalize(records: List<RadarRecord>): List<RadarRecord> {
         val sorted = records.asSequence()

@@ -77,14 +77,16 @@ class RadarRepositoryPolicyTest {
     }
 
     @Test
-    fun `Overpass query requests only physical speed camera nodes`() {
+    fun `Overpass query includes enforcement devices but never relation centers or approach nodes`() {
         val query = buildRadarOverpassQuery(40.4168, -3.7038)
 
         assertTrue(query.contains("node[\"highway\"=\"speed_camera\"]"))
         assertTrue(query.contains("around:10000,40.4168,-3.7038"))
         assertTrue(query.contains("out body"))
         assertFalse(query.contains("nwr"))
-        assertFalse(query.contains("enforcement\"=\"maxspeed"))
+        assertTrue(query.contains("maxspeed|average_speed|traffic_signals"))
+        assertTrue(query.contains("""node(r.controls:"device")(around:10000,40.4168,-3.7038)"""))
+        assertFalse(query.contains("from"))
         assertFalse(query.contains("out center"))
         assertFalse(query.contains("out tags"))
     }

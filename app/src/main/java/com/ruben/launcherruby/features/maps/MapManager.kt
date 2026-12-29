@@ -197,8 +197,8 @@ class MapManager(
         radarCoordinator.updateRecords(records)
     }
 
-    fun animateNearbyRadar(location: Location) {
-        radarCoordinator.animateNearby(location)
+    fun updateRadarSelection(record: RadarRecord?) {
+        radarCoordinator.updateSelection(record)
     }
 
     @MainThread
@@ -253,7 +253,10 @@ class MapManager(
         radarCoordinator.updateLocation(location)
     }
 
-    fun expireLocation() = cameraController.expireLocation()
+    fun expireLocation() {
+        cameraController.expireLocation()
+        radarCoordinator.expireLocation()
+    }
 
     fun centerOnApproximateLocation(location: Location) = cameraController.centerOnApproximateLocation(location)
 

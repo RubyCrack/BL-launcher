@@ -6,6 +6,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
+internal const val GPS_ACCURACY_CEILING_M = 50f
+
 enum class SpeedSource { CAN, GPS }
 
 data class SpeedSample(
@@ -40,7 +42,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val maxDeadReckonMs: Long = 12_000L,   // G5: deja de predecir tras esto sin GPS
         val vetoSpeedMarginMps: Float = 8f,    // C: margen sobre la velocidad CAN para un salto plausible
         val accuracyTrustFloorM: Float = 5f,   // mejor accuracy GPS → máxima mezcla hacia GPS
-        val accuracyTrustCeilM: Float = 50f,   // peor accuracy aceptada → mínima mezcla
+        val accuracyTrustCeilM: Float = GPS_ACCURACY_CEILING_M,   // peor accuracy aceptada → mínima mezcla
         val wheelbaseM: Float = 2.61f,         // G6: batalla del C4 II, para el yaw del modelo bicicleta
         val steeringToRoadWheelRatio: Float = 200f / 38f, // G6: IVICar MAX_STEERING/MAX_WHEEL (≈5.26) — se ajusta por calibración (Q6)
         val steeringMaxAgeMs: Long = 700L,     // G6/review-3: ignora steering más viejo que esto (jitter CAN); congela rumbo

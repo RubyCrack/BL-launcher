@@ -2,8 +2,10 @@ package com.ruben.launcherruby.features.maps.radar
 
 import android.location.Location
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.time.ClockSanity
 import com.ruben.launcherruby.features.maps.GeoCoordinate
 import com.ruben.launcherruby.features.maps.GeoMath
+import com.ruben.launcherruby.features.maps.location.GPS_ACCURACY_CEILING_M
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +18,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+internal fun Location.isUsableForRadar(): Boolean =
+    GeoMath.isValidCoordinate(latitude, longitude) &&
+        (!hasAccuracy() || accuracy in 0f..GPS_ACCURACY_CEILING_M)
 
 internal class RadarRuntimeController(
     private val cacheStore: RadarZoneStore,
@@ -30,7 +36,7 @@ internal class RadarRuntimeController(
     private val diagnosticGate: RadarRuntimeDiagnosticGate = RadarRuntimeDiagnosticGate.disabled(),
 ) {
 
-    private data class Anchor(val latitude: Double, val longitude: Double)
+    private data class Anchor(val latitude: Double, val longitude: Double, val atMs: Long)
 
     private data class LocationSample(
         val latitude: Double,
@@ -42,6 +48,7 @@ internal class RadarRuntimeController(
     private data class PreparedCacheHit(
         val hit: RadarCacheHit,
         val records: List<RadarRecord>,
+        val hasSurvivingStaleZone: Boolean,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -53,7 +60,6 @@ internal class RadarRuntimeController(
     private var powerAwake = true
     @Volatile
     private var released = false
-    private var requestGeneration = 0L
     private var latestRequestGeneration = 0L
     private var queryAnchor: Anchor? = null
     private var networkRetryPending = false
@@ -82,22 +88,36 @@ internal class RadarRuntimeController(
         if (!released) cancelPendingWork(resetProbe = false, preserveBackoff = true)
     }
 
+    fun invalidatePosition() {
+        latestLocation = null
+        lastSelectionSample = null
+        if (_state.value.selection != null) {
+            publish(RadarRuntimeEvent.SelectionChanged(null, elapsedClockMs()))
+        }
+    }
+
+    fun onPositionQuality(usable: Boolean) {
+        if (!enabled || released) return
+        if (!usable) invalidatePosition()
+        diagnosticGate.onPositionQuality(usable)
+    }
+
     fun onLocation(location: Location, bearingDegrees: Float?, speedKmh: Float) {
         if (released || !enabled || !powerAwake) return
+        if (!location.isUsableForRadar()) return invalidatePosition()
         val sample = LocationSample(
             latitude = location.latitude,
             longitude = location.longitude,
             bearingDegrees = bearingDegrees,
             speedKmh = speedKmh,
         )
-        if (!GeoMath.isValidCoordinate(sample.latitude, sample.longitude)) return
 
         latestLocation = sample
         publishSelectionIfData(sample)
 
         if (repository.liberarSiColgado()) {
-            requestGeneration++
-            latestRequestGeneration = requestGeneration
+            latestRequestGeneration++
+            publish(RadarRuntimeEvent.NetworkFailed("network_timeout", elapsedClockMs()))
             queryAnchor = null
             networkRetryPending = true
             networkRequestInFlight = false
@@ -112,25 +132,24 @@ internal class RadarRuntimeController(
         // A completed IO job still owns its queued Main delivery.
         if (cacheLookupJob != null) return
 
-        val generation = ++requestGeneration
-        latestRequestGeneration = generation
+        val generation = ++latestRequestGeneration
         if (!shouldProbeCache) {
             startNetwork(sample, generation)
             return
         }
         cacheLookupJob = scope.launch(storageDispatcher, start = CoroutineStart.LAZY) {
             val preparedHit = try {
+                val nowWall = wallClockMs()
                 cacheStore.findNearest(
                     latitude = sample.latitude,
                     longitude = sample.longitude,
-                    nowWallMs = wallClockMs()
+                    nowWallMs = nowWall
                 )?.let { hit ->
-                    val canonical = canonicalizer.canonicalize(hit.zone.records)
-                    ensureActive()
-                    if (canonical != hit.zone.records && powerAwake) {
-                        cacheStore.put(hit.zone.copy(records = canonical))
+                    val coverage = canonicalizer.coverageWithFreshness(hit, sample.latitude, sample.longitude) { zone ->
+                        val ts = zone.fetchedAtWallMs
+                        ts == null || ClockSanity.isImplausible(ts) || nowWall - ts >= RadarCacheStore.STALE_AFTER_MS
                     }
-                    PreparedCacheHit(hit, canonical)
+                    PreparedCacheHit(hit, coverage.records, coverage.hasSurvivingStaleZone)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -141,15 +160,12 @@ internal class RadarRuntimeController(
             postToMain {
                 if (!accepts(generation)) return@postToMain
                 cacheLookupJob = null
+                val currentLocation = latestLocation ?: return@postToMain
                 if (preparedHit == null) {
                     cacheProbePolicy.recordMiss(sample.latitude, sample.longitude)
                 } else {
-                    cacheProbePolicy.recordHit(
-                        preparedHit.hit.zone.anchorLatitude,
-                        preparedHit.hit.zone.anchorLongitude,
-                    )
+                    cacheProbePolicy.recordHit(sample.latitude, sample.longitude)
                 }
-                val currentLocation = latestLocation ?: sample
                 deliverCacheIfPresent(preparedHit, currentLocation)
                 if (shouldRefreshNetwork(currentLocation)) startNetwork(currentLocation, generation)
             }
@@ -168,9 +184,8 @@ internal class RadarRuntimeController(
     }
 
     private fun cancelPendingWork(resetProbe: Boolean, preserveBackoff: Boolean = false) {
-        requestGeneration++
-        latestRequestGeneration = requestGeneration
-        queryAnchor = null
+        latestRequestGeneration++
+        if (resetProbe || networkRequestInFlight) queryAnchor = null
         networkRetryPending = false
         networkRequestInFlight = false
         cacheLookupJob?.cancel()
@@ -187,7 +202,7 @@ internal class RadarRuntimeController(
         }
         networkRetryPending = false
         networkRequestInFlight = true
-        queryAnchor = Anchor(sample.latitude, sample.longitude)
+        queryAnchor = Anchor(sample.latitude, sample.longitude, elapsedClockMs())
 
         repository.consultar(
             latitude = sample.latitude,
@@ -199,16 +214,15 @@ internal class RadarRuntimeController(
                     postToMain {
                         if (!accepts(generation)) return@postToMain
                         networkRequestInFlight = false
-                        val effectiveLocation = latestLocation ?: sample
                         publish(
                             RadarRuntimeEvent.NetworkDelivered(
                                 records = canonical,
-                                nowElapsedMs = elapsedClockMs()
+                                nowElapsedMs = elapsedClockMs(),
+                                selection = latestLocation?.let { select(it, canonical) }
                             )
                         )
                         networkRetryPending = false
                         cacheProbePolicy.recordHit(sample.latitude, sample.longitude)
-                        publishSelection(effectiveLocation, canonical)
                         if (powerAwake) {
                             scope.launch(storageDispatcher) {
                                 if (released || !powerAwake) return@launch
@@ -216,7 +230,7 @@ internal class RadarRuntimeController(
                                     RadarCacheZone(
                                         anchorLatitude = sample.latitude,
                                         anchorLongitude = sample.longitude,
-                                        fetchedAtWallMs = wallClockMs(),
+                                        fetchedAtWallMs = wallClockMs().takeUnless(ClockSanity::isImplausible),
                                         records = canonical
                                     )
                                 )
@@ -249,14 +263,26 @@ internal class RadarRuntimeController(
         if (prepared == null) return
         val hit = prepared.hit
         val canonical = prepared.records
+        val current = _state.value
+        val activeNetworkAnchor = queryAnchor
+        val keepLiveNetworkReady = current.status == RadarRuntimeStatus.READY &&
+            current.source == RadarRuntimeSource.NETWORK &&
+            activeNetworkAnchor != null &&
+            elapsedClockMs() - activeNetworkAnchor.atMs < RadarCacheStore.STALE_AFTER_MS &&
+            hit.distanceMeters <= RADAR_QUERY_RADIUS_METERS &&
+            (hit.age.status == RadarCacheAgeStatus.UNKNOWN || !prepared.hasSurvivingStaleZone)
+        if (keepLiveNetworkReady) return
+        val stale = hit.age.status != RadarCacheAgeStatus.FRESH ||
+            prepared.hasSurvivingStaleZone ||
+            hit.distanceMeters > RADAR_QUERY_RADIUS_METERS
         publish(
             RadarRuntimeEvent.CacheDelivered(
                 records = canonical,
-                stale = hit.age.status != RadarCacheAgeStatus.FRESH,
-                nowElapsedMs = elapsedClockMs()
+                stale = stale,
+                nowElapsedMs = elapsedClockMs(),
+                selection = select(sample, canonical)
             )
         )
-        publishSelection(latestLocation ?: sample, canonical)
     }
 
     private fun publishSelectionIfData(sample: LocationSample, force: Boolean = false) {
@@ -270,13 +296,14 @@ internal class RadarRuntimeController(
                 !selectionMotionChanged(previous, sample)
             ) return
         }
-        publishSelection(sample, records)
+        val selection = select(sample, records)
+        publish(RadarRuntimeEvent.SelectionChanged(selection, lastSelectionAtMs))
     }
 
     private fun selectionMotionChanged(previous: LocationSample, current: LocationSample): Boolean {
         if ((previous.speedKmh > 0f) != (current.speedKmh > 0f) ||
-            (previous.speedKmh >= 10f) != (current.speedKmh >= 10f) ||
-            (previous.speedKmh <= 50f) != (current.speedKmh <= 50f)
+            (previous.speedKmh >= RadarRelevancePolicy.MIN_DIRECTIONAL_SPEED_KMH) != (current.speedKmh >= RadarRelevancePolicy.MIN_DIRECTIONAL_SPEED_KMH) ||
+            (previous.speedKmh <= RadarRelevancePolicy.URBAN_SPEED_LIMIT_KMH) != (current.speedKmh <= RadarRelevancePolicy.URBAN_SPEED_LIMIT_KMH)
         ) return true
         val previousHeading = selectionHeading(previous)
         val currentHeading = selectionHeading(current)
@@ -286,25 +313,19 @@ internal class RadarRuntimeController(
 
     private fun selectionHeading(sample: LocationSample): Float? =
         sample.bearingDegrees?.takeIf {
-            it.isFinite() && sample.speedKmh.isFinite() && sample.speedKmh >= 10f
+            it.isFinite() && sample.speedKmh.isFinite() && sample.speedKmh >= RadarRelevancePolicy.MIN_DIRECTIONAL_SPEED_KMH
         }?.let(GeoMath::wrap360)
 
-    private fun publishSelection(sample: LocationSample, records: List<RadarRecord>) {
+    private fun select(sample: LocationSample, records: List<RadarRecord>): RadarSelection? {
         val selection = relevancePolicy.select(
             origin = GeoCoordinate(sample.latitude, sample.longitude),
             bearingDegrees = sample.bearingDegrees,
             speedKmh = sample.speedKmh,
             records = records
         )
-        val nowMs = elapsedClockMs()
         lastSelectionSample = sample
-        lastSelectionAtMs = nowMs
-        publish(
-            RadarRuntimeEvent.SelectionChanged(
-                selection = selection,
-                nowElapsedMs = nowMs
-            )
-        )
+        lastSelectionAtMs = elapsedClockMs()
+        return selection
     }
 
     private fun publish(event: RadarRuntimeEvent) {
@@ -316,6 +337,7 @@ internal class RadarRuntimeController(
     private fun shouldRefreshNetwork(sample: LocationSample): Boolean {
         if (networkRetryPending) return repository.puedeConsultar()
         val anchor = queryAnchor ?: return true
+        if (!networkRequestInFlight && elapsedClockMs() - anchor.atMs >= RadarCacheStore.STALE_AFTER_MS) return true
         val outsideCoverage = radarDistanceMeters(
             sample.latitude,
             sample.longitude,

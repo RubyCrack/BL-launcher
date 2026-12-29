@@ -23,7 +23,7 @@ internal class MapPositionController(
         private set
 
     fun acceptsLocation(hasAccuracy: Boolean, accuracyM: Float): Boolean =
-        !hasAccuracy || accuracyM <= maxAccuracyM
+        !hasAccuracy || (accuracyM.isFinite() && accuracyM in 0f..maxAccuracyM)
 
     fun resolveTick(nowMs: Long, gpsSpeedMps: Float, inferredDistanceM: Float) {
         val deltaMs = nowMs - lastTickMs

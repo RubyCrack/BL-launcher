@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.views
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.os.Looper
@@ -39,7 +40,7 @@ class SafeRouteViewTest {
                 radarDistance = "300 m",
                 radarAhead = true,
                 radarStatus = RadarRuntimeStatus.READY,
-                positionFresh = true,
+                position = RadarPosition.FRESH,
                 rangeKm = 420,
                 recordingBadge = SafeRouteLogBadgeState.IDLE
             )
@@ -54,7 +55,7 @@ class SafeRouteViewTest {
                 radarDistance = "300 m",
                 radarAhead = true,
                 radarStatus = RadarRuntimeStatus.READY,
-                positionFresh = true,
+                position = RadarPosition.FRESH,
                 rangeKm = 420,
                 recordingBadge = SafeRouteLogBadgeState.IDLE
             )
@@ -89,6 +90,29 @@ class SafeRouteViewTest {
     fun `visibility gone cancels active badge animators and snaps color and scale`() {
         assertStopMotionCancelsAndSnaps { view, _ ->
             view.visibility = View.GONE
+        }
+    }
+
+    @Test
+    fun `compact view scales status messages so they do not truncate to short stubs`() {
+        withAttachedSafeRouteView { view, _ ->
+            for (status in listOf("SIN POSICIÓN GPS", "GPS IMPRECISO")) {
+                val position = if (status == "GPS IMPRECISO") {
+                    com.ruben.launcherruby.features.maps.RadarPosition.IMPRECISE
+                } else {
+                    com.ruben.launcherruby.features.maps.RadarPosition.MISSING
+                }
+                view.setData(
+                    radarTitle = null,
+                    radarDistance = null,
+                    radarAhead = false,
+                    radarStatus = com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus.READY,
+                    position = position,
+                    rangeKm = 500
+                )
+                val rendered = field(view, "radarPrimaryText") as String
+                assertEquals(status, rendered)
+            }
         }
     }
 

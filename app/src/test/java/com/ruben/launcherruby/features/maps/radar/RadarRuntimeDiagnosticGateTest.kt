@@ -38,7 +38,7 @@ class RadarRuntimeDiagnosticGateTest {
         )
 
         assertEquals(
-            listOf("RADAR_RUNTIME status=STALE_CACHE source=CACHE records=1 selected=true error=network"),
+            listOf("RADAR_RUNTIME status=STALE_CACHE source=CACHE records=1 selected=true error=network ahead=true range=WITHIN_500M"),
             events,
         )
         val event = events.single()
@@ -79,6 +79,19 @@ class RadarRuntimeDiagnosticGateTest {
 
         assertEquals(2, events.size)
         assertEquals(events.first(), events.last())
+    }
+
+    @Test fun changesInCameraOrDistanceBandAreLoggedWithoutExposingIds() {
+        val events = mutableListOf<String>()
+        val gate = RadarRuntimeDiagnosticGate(isActive = { true }, emit = events::add)
+        for (meters in listOf(1200f, 950f, 900f, 450f, 200f)) {
+            gate.onSnapshot(snapshot().copy(selection = RadarSelection(record, meters, true)))
+        }
+        gate.onSnapshot(snapshot().copy(selection = RadarSelection(record.copy(id = 1234567L), 250f, true)))
+        assertEquals(4, events.size)
+        assertTrue(events[1].contains("range=WITHIN_1KM"))
+        assertTrue(events[2].contains("range=WITHIN_500M"))
+        assertFalse(events.last().contains("1234567"))
     }
 
     private fun snapshot() = RadarRuntimeSnapshot(

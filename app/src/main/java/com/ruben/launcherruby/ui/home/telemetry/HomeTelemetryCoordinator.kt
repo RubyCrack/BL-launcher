@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
+import com.ruben.launcherruby.features.maps.RadarPosition
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
@@ -45,7 +46,7 @@ internal class HomeTelemetryCoordinator {
         val onGnssSignalChanged: (GnssSignalSnapshot) -> Unit = {},
         val onGpsStatusChanged: (HomeGpsStatus) -> Unit = {},
         val onRadarRecordsUpdated: (List<RadarRecord>) -> Unit = {},
-        val onRadarLocation: (Location) -> Unit = {},
+        val onRadarSelection: (RadarRecord?) -> Unit = {},
         val onReverseChanged: (Boolean) -> Unit = {},
         val onPowerChanged: (Boolean) -> Unit = {}
     )
@@ -70,7 +71,15 @@ internal class HomeTelemetryCoordinator {
     private var budgetController: HomeThermalBudgetController? = null
     private var safetyController: HomeHmiSafetyController? = null
     private var radarPositionExpiryHandler: Handler? = null
-    private val radarPositionExpiryRunnable: Runnable = Runnable(::expireGpsPosition)
+    private val radarPositionExpiryRunnable: Runnable = Runnable {
+        radarPositionExpiryHandler?.removeCallbacks(radarPositionExpiryRunnable)
+        radarRuntimeController?.invalidatePosition()
+        if (MapSafetyState.state.value.radarPosition == RadarPosition.FRESH) {
+            MapSafetyState.setRadarPosition(RadarPosition.MISSING)
+        }
+        output?.onRadarSelection?.invoke(null)
+        output?.onMapPositionExpired?.invoke()
+    }
     var reverseActive: Boolean? = null
         private set
 
@@ -228,6 +237,7 @@ internal class HomeTelemetryCoordinator {
                 updateGpsSpeed = { output?.onGpsSpeedChanged?.invoke(it) },
                 updateMapPosition = { loc ->
                     statusIconsController?.updateStatusIconsIfNeeded()
+                    if (!loc.isUsableForRadar()) rejectRadarFix()
                     mapFusionController.onGpsLocation(loc)
                     output?.onGpsLocationChanged?.invoke(loc)
                 },
@@ -261,6 +271,7 @@ internal class HomeTelemetryCoordinator {
             ),
         )
         radarRuntimeController = runtime
+        runtime.onPowerChanged(powerAwake && JancarMcuEventMonitor.state.value.powerAwake)
         radarObserver = owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             runtime.state.collect(::onRadarRuntimeStateChanged)
         }
@@ -282,12 +293,25 @@ internal class HomeTelemetryCoordinator {
         )
     }
 
-    private fun forwardRadarLocation(location: android.location.Location, isPrediction: Boolean) {
+    private fun rejectRadarFix() {
+        if (MapSafetyState.state.value.radarPosition == RadarPosition.IMPRECISE) return
+        MapSafetyState.setRadarPosition(RadarPosition.IMPRECISE)
+        output?.onRadarSelection?.invoke(null)
+        radarRuntimeController?.onPositionQuality(false)
+    }
+
+    private fun forwardRadarLocation(location: Location, isPrediction: Boolean) {
+        if (!location.isUsableForRadar()) {
+            if (!isPrediction) rejectRadarFix()
+            return
+        }
+        if (isPrediction && !MapSafetyState.state.value.radarPositionFresh) return
         val vehicleSpeedKmh = activity?.viewModel?.carManager?.resolvedSpeedSnapshot()?.speedKmh?.toFloat()
         val sample = RadarMotionSampleResolver.resolve(location, vehicleSpeedKmh)
         val recoveredGps = !isPrediction && !MapSafetyState.state.value.radarPositionFresh
         if (!isPrediction) {
-            MapSafetyState.setRadarPositionFresh(true)
+            if (MapSafetyState.state.value.radarPosition == RadarPosition.IMPRECISE) radarRuntimeController?.onPositionQuality(true)
+            MapSafetyState.setRadarPosition(RadarPosition.FRESH)
             scheduleRadarPositionExpiry(location)
         }
         val runtime = radarRuntimeController
@@ -299,8 +323,8 @@ internal class HomeTelemetryCoordinator {
         if (recoveredGps && runtime != null) {
             val snapshot = runtime.state.value
             MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
+            showRadarSelection(snapshot)
         }
-        output?.onRadarLocation?.invoke(location)
     }
 
     private fun scheduleRadarPositionExpiry(location: Location) {
@@ -316,7 +340,9 @@ internal class HomeTelemetryCoordinator {
 
     private fun expireRadarPosition() {
         radarPositionExpiryHandler?.removeCallbacks(radarPositionExpiryRunnable)
-        MapSafetyState.setRadarPositionFresh(false)
+        radarRuntimeController?.invalidatePosition()
+        MapSafetyState.setRadarPosition(RadarPosition.MISSING)
+        output?.onRadarSelection?.invoke(null)
     }
 
     private fun expireGpsPosition() {
@@ -324,11 +350,19 @@ internal class HomeTelemetryCoordinator {
         output?.onMapPositionExpired?.invoke()
     }
 
+    private fun showRadarSelection(snapshot: RadarRuntimeSnapshot) {
+        val nearby = snapshot.selection?.takeIf {
+            MapSafetyState.state.value.radarPositionFresh && it.proximity != RadarProximity.FAR
+        }
+        output?.onRadarSelection?.invoke(nearby?.record)
+    }
+
     private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
         MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
         radarRecordDeliveryGate.onSnapshot(snapshot)?.let { records ->
             output?.onRadarRecordsUpdated?.invoke(records)
         }
+        showRadarSelection(snapshot)
     }
 
     private fun pausePowerResources(owner: HomeActivity) {
@@ -378,9 +412,11 @@ internal class HomeTelemetryCoordinator {
         output?.onReverseChanged?.invoke(state.reverseActive)
     }
 
-    fun onMapAttached(): List<RadarRecord> = radarRecordDeliveryGate.onMapAttached(
-        radarRuntimeController?.state?.value ?: RadarRuntimeSnapshot()
-    )
+    fun onMapAttached(): List<RadarRecord> {
+        val snapshot = radarRuntimeController?.state?.value ?: RadarRuntimeSnapshot()
+        showRadarSelection(snapshot)
+        return radarRecordDeliveryGate.onMapAttached(snapshot)
+    }
 
     fun releaseRadar() {
         val observer = radarObserver

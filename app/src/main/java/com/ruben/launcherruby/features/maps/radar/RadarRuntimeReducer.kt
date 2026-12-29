@@ -38,7 +38,7 @@ internal object RadarRuntimeReducer {
             },
             source = RadarRuntimeSource.CACHE,
             records = event.records.toList(),
-            selection = null,
+            selection = event.selection,
             lastErrorCode = previous.lastErrorCode.takeIf { keepDegraded },
             updatedAtElapsedMs = event.nowElapsedMs
         )
@@ -53,7 +53,7 @@ internal object RadarRuntimeReducer {
             status = RadarRuntimeStatus.READY,
             source = RadarRuntimeSource.NETWORK,
             records = event.records.toList(),
-            selection = null,
+            selection = event.selection,
             lastErrorCode = null,
             updatedAtElapsedMs = event.nowElapsedMs
         )
