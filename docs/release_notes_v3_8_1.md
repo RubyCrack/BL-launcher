@@ -13,48 +13,35 @@ versionCode: 65
 
 ### 🚘 CANBus y consumo
 - **Consumo instantáneo filtrado por velocidad (`> 30 km/h`):** Oculta las lecturas cuando la velocidad es `<= 30 km/h` o no está disponible, usando la misma cadena `CAN ?: OBD ?: GPS` para consumo instantáneo y media acumulada. El registro de diagnóstico conserva el valor crudo junto con el estado de filtrado.
-- **Alarmas PSA tolerantes a nulos:** Se omiten entradas `Parcelable` nulas sin descartar las alertas válidas.
+- **Alarmas PSA tolerantes a nulos:** Se omiten entradas `Parcelable` nulas sin descartar las alertas válidas. Puertas, luces, intermitentes y temperatura exterior vencen según su propia última lectura, aunque sigan llegando RPM u otros datos CANBUS.
 - **Herramientas de telemetría:** `scripts/analyze-fuel-telemetry.py` alineado al umbral `> 30 km/h` y nuevo analizador CAN PSA.
-
-- **Caducidad de señales:** Puertas, luces, intermitentes y temperatura exterior vencen según su propia última lectura, aunque sigan llegando RPM u otros datos CANBUS.
 
 ### 🔌 OBD2, FAP/DPF, DTC y Eolys
 - **Parseo CAN unificado y códigos de avería (DTC):** Unificado el parseo `ATH1` y añadida la lectura de DTC PSA mediante `ObdDtc`.
 - **Sonda de aditivo Eolys (Citroën C4 II):** Nueva sonda `C4EolysProbe` para las bombas `PADDGO_E5` y `PADDGO_TI_E6` (`6C1`/`601`): valida la referencia de pieza tras abrir sesión `10C0`, lee el porcentaje de nivel, consulta sus averías con `17FF00` y cierra la sesión con `1081`. Si la referencia no está validada, conserva la referencia detectada en estado `UNVALIDATED` (*fail-closed*) sin dar un nivel falso ni lanzar la lectura de fallos.
 - **Presión de rail (`0123`) y velocidad en vivo (`010D`):** Sustituye `0111` (mariposa diésel fija al `100%`) en Classic minimal. Tras un primer timeout o error de E/S, `0123` realiza como máximo un reintento a los `30 s` para evitar bucles de desconexión.
 - **Marcha estimada:** Nuevo `ObdGearEstimator` calibrado para el C4 II HDi de 5 marchas con confirmación de 2 muestras consecutivas.
-- **FAP / DPF (C4 B7):** Validación de `21FE` dentro de `10C0`, longitud ISO-TP dinámica de 12 bits (`>= 29 B` en `21CB8001`), reutilización del transporte OBD vivo en **Leer FAP**, trazas `OBD_FAP` en grabación automática y visualización de valores crudos `22D5xx` en Ajustes.
+- **FAP / DPF (C4 B7):** Validación de `21FE` dentro de `10C0`, longitud ISO-TP dinámica de 12 bits (`>= 29 B` en `21CB8001`), reutilización del transporte OBD vivo en **Leer FAP**, trazas `OBD_FAP` en grabación automática y visualización de valores crudos `22D5xx` en Ajustes. Las operaciones manuales OBD comprueban el estado de conducción antes de iniciarse y al ejecutar solicitudes pendientes. La lectura compartida conserva el control del transporte.
 - **Autoconexión y `0101`/`0121`:** Reintento cada `15 s` durante 3 minutos (12 intentos, incluido `BLUETOOTH_UNAVAILABLE`) y después cada `60 s`. Lectura única multi-ECU de `0101`/`0121` y respaldo automático de `0142` a `ATRV`.
 - **Exportación y UX en Ajustes:** Exportación SAF fuera del hilo único de almacenamiento, aviso `polite` de accesibilidad en el detalle de sonda y caché de icono de dispositivo durante ráfagas BLE.
 
-- **Seguridad de lectura:** Las operaciones manuales OBD comprueban el estado de conducción antes de iniciarse y al ejecutar solicitudes pendientes. La lectura compartida conserva el control del transporte.
-
 ### 🏎️ Classic OBD, Performance y efectos
 - **Tacómetro amortiguado:** Física amortiguada crítica sin sobreoscilación, límite de `20 fps` (`50 ms`) en Classic minimal, reconstrucción selectiva de *shaders* y umbral `1f` consistente en `AngularTachoView`.
-- **Menos *jank* en Classic minimal:** Tarjetas pre-mezcladas opacas, *glows* (`neon`/`thermal`/`metal`) desactivados en `minimal`, `RadioWaveView` opaco sin degradado cuando `!isThermalGlowEnabled` y sincronización con `postOnAnimationDelayed`.
-- **Performance y efectos visuales:** La lectura FAP se limpia al pausar y se recupera al reanudar; Canvas aplica modo e intensidad juntos; los indicadores omiten el halo metálico en `WARM` y `HOT`; y la batería reutiliza `resolveBatteryVoltage()` (`0142` / `ATRV`).
-
-- **Dashboard:** Classic, Card y Performance evitan actualizar elementos ocultos y recuperan los valores al mostrarlos. Se corrigió el recorte de la aguja sobre la velocidad digital.
-- **Gestión térmica:** Se ajusta la calidad gráfica y se liberan los listeners de métricas cuando dejan de ser necesarios.
+- **Menos *jank* en Classic minimal:** Tarjetas pre-mezcladas opacas, *glows* (`neon`/`thermal`/`metal`) desactivados en `minimal`, `RadioWaveView` opaco sin degradado cuando `!isThermalGlowEnabled` y sincronización con `postOnAnimationDelayed`. Classic, Card y Performance evitan actualizar elementos ocultos y recuperan los valores al mostrarlos. Se corrigió el recorte de la aguja sobre la velocidad digital.
+- **Performance y efectos visuales:** La lectura FAP se limpia al pausar y se recupera al reanudar; Canvas aplica modo e intensidad juntos; los indicadores omiten el halo metálico en `WARM` y `HOT`; y la batería reutiliza `resolveBatteryVoltage()` (`0142` / `ATRV`). Las métricas de frames activan sus listeners bajo demanda y los liberan cuando dejan de ser necesarios.
 
 ### 🎵 Música, radio y Spotify
 - **Ecualizador de radio y fondo:** `ClassicMusicPanelLayout` coloca `radioWaveView` a la derecha del álbum sin recortes ni solapes; `RadioWaveView` pausa la captura con tamaño `0×0`; y el fondo dinámico en Classic es opaco (`alpha = 1f`) en radio y `0.72` en Spotify/apps de música.
-- **Spotify y STR:** Protección frente a proxies OEM (`com.jancar.services`) y rearmado de auto-launch tras `ACC_OFF → ACC_ON`.
+- **Spotify y STR:** Protección frente a proxies OEM (`com.jancar.services`) y rearmado de auto-launch tras `ACC_OFF → ACC_ON`. Se estabiliza la recuperación de metadatos y del fondo al cambiar de canción o volver a Home.
 - **Reproducción y recuperación:** `HomeVinylController` usa `postOnAnimationDelayed` con guardas de ciclo de vida; `HomeMusicBackdropController` comparte `lifecycleScope`; FFT omitida en silencio; y se eliminan reevaluaciones duplicadas de radio al salir de marcha atrás o despertar por ACC.
-
-- **Carátulas:** Se estabiliza la recuperación de metadatos y del fondo al cambiar de canción o volver a Home.
 
 ### 📱 Cajón de aplicaciones y dock
 - **Carga de iconos y caché:** Nuevo `DispatcherProvider.iconLoader` dedicado para no competir con telemetría/GPS; `AppIconCache` mide tamaño real en memoria (`allocationByteCount / 1024`), reescala iconos grandes y cachea fallos negativos para evitar IPC repetido.
 - **Fluidez y estabilidad:** `launchMode="singleTop"` y `uiMode` en el manifest, estado de error con botón **Reintentar**, actualizaciones parciales de estilo (`PAYLOAD_STYLE`), `loadLabel` protegido y ordenación alfabética española mediante `Collator`.
 - **Accesibilidad:** Descripciones específicas en los 6 botones del dock inferior, rol `Button` y acción de pulsación larga anunciada en las celdas del cajón, título marcado como encabezado y mejoras de espaciado y barra de scroll.
 
-- **Servicios OEM y Bluetooth:** Se recuperan los callbacks cuando cambia el servicio tras el reposo.
-- **GPS, clima y radares:** Se refuerza la recuperación de datos y la comprobación de su vigencia tras el reposo o cambios de reloj.
-- **Perfiles y OTA:** Se refuerza la recuperación de sesiones y de actualizaciones incompletas.
-
 ### ⚙️ Ajustes, seguridad en marcha y accesibilidad
-- **Seguridad:** Confirmación y guardia de conducción (`DrivingActionGuard`) en instalación OTA y botón **Salir**; aviso explícito cuando el estado de conducción es desconocido (`UNKNOWN`); y botón de depuración `btnPreviewPhoneCard` visible solo en `BuildConfig.DEBUG`.
+- **Seguridad:** Confirmación y guardia de conducción (`DrivingActionGuard`) en instalación OTA y botón **Salir**; aviso explícito cuando el estado de conducción es desconocido (`UNKNOWN`); y botón de depuración `btnPreviewPhoneCard` visible solo en `BuildConfig.DEBUG`. Se refuerza la recuperación de sesiones y de actualizaciones incompletas.
 - **Ciclo de vida y fugas:** `FLAG_KEEP_SCREEN_ON` aplicado al volver a Ajustes (`onResume()`); cierre de diálogos y liberación de listeners en GPS, imágenes (sin ciclo `WeakHashMap` ni retención de `wallpaperMutex`), Tweaks de Android (`unbind()`) y popups de música.
 - **Wi-Fi y GPS:** Cabecera Wi-Fi compactada para dar espacio a la lista de redes y detección de ubicación/permiso desactivado en Android 9; teclado en GPS con `adjustPan|stateHidden` y `flagNoExtractUi`, pistas (`hint`), `labelFor` y normalización de coma decimal (`,` → `.`).
 - **Avanzado y apariencia:** Estado de telemetría actualizado al combinar `health`, CAN, CarService y MCU; muestreador de recursos persistido con `by lazy` y lectura real de `_SC_CLK_TCK`; polling automático de tema activo solo en modo `auto`; contraste ON/OFF mejorado en `SwitchCompat` y `SeekBar`; avatar de Perfil adaptado al tema Claro/Oscuro; y etiquetas de accesibilidad en los 6 interruptores de Movimiento.
@@ -64,10 +51,8 @@ versionCode: 65
 - **Observadores y tareas periódicas:** Observadores síncronos migrados de `collectLatest` a `collect`; `HomePeriodicTasksController` usa un único `launchWhileAwake()` sensible a `powerAwake`/`powerRevision`; y `ClassicSpeedometerView` omite movimientos subpíxel.
 - **LEDs físicos (Jancar AC8257):** `ThemeManager.updatePhysicalButtonsColor()` escribe directamente `global_ledlight` en `content://com.jancar.settings.provider/settings` (modo `MANUAL = 2`, con `insert` + `update` si falta la fila para notificar al servicio OEM).
 - **Memoria, Spotify/ZLink y retorno a Home:** `Spotify` (`com.spotify.music` y `com.spotify.lite`) y `ZLink` quedan siempre protegidos frente al optimizador de memoria aunque cambie la fuente a radio sin notificaciones; la limpieza activa se cancela en `onPause()`, `ACC_OFF` y `detach()`; y en Android 14+ se devuelve `LOCAL_ONLY` sin consultar ni detener apps de terceros. `BlackBirdApplication.onTrimMemory()`/`onLowMemory()` unifican el vaciado de cachés de iconos y carátulas; `SpotifyArtworkLoader` evita rellenar la caché tras un `trimMemory()` en vuelo; y al volver de Spotify o ZLink se conservan los colores cacheados de la canción liberando el fondo grande en `TRIM_MEMORY_UI_HIDDEN`.
-- **Radares, GPS y `SafeRouteView`:** `RadarCanonicalizer` respeta `ClockSanity` (evitando que relojes AC8257 de 2018 o futuros borren radares válidos) y aplica el techo de 2.000 registros con deduplicación entre zonas; `HomeTelemetryCoordinator` mantiene vivo el vencimiento del mapa bajo GPS impreciso continuo; `MapManager.expireLocation()` y el filtro de precisión protegen el overlay; `RadarRelevancePolicy` detecta radares a `0 m` en rumbo sur; `RadarRuntimeController` conserva `queryAnchor` tras `ACC_OFF` y evita degradar `READY / NETWORK` a `STALE_CACHE` a los 5 km; y `SafeRouteView` escala sus textos de estado sin truncarlos en modo compacto.
-- **Notificaciones de navegación y despertar STR:** `NotificationReceiver` garantiza la resincronización tras despertar (`onPowerChanged(true)` y `ACTION_SCREEN_ON`), protege `registerScreenOnReceiver()`, preserva la ventana de gracia de 15 s si el propietario activo sigue malformado e invalida `inventoryReady` solo cuando falla la lectura.
-
-- **Diagnósticos:** Se acotan las operaciones de almacenamiento y se protege la recuperación de registros cuando una exportación USB se bloquea.
+- **Radares, GPS y `SafeRouteView`:** `RadarCanonicalizer` respeta `ClockSanity` (evitando que relojes AC8257 de 2018 o futuros borren radares válidos) y aplica el techo de 2.000 registros con deduplicación entre zonas; `HomeTelemetryCoordinator` mantiene vivo el vencimiento del mapa bajo GPS impreciso continuo; `MapManager.expireLocation()` y el filtro de precisión protegen el overlay; `RadarRelevancePolicy` detecta radares a `0 m` en rumbo sur; `RadarRuntimeController` conserva `queryAnchor` tras `ACC_OFF` y evita degradar `READY / NETWORK` a `STALE_CACHE` a los 5 km; y `SafeRouteView` escala sus textos de estado sin truncarlos en modo compacto. Se refuerza la recuperación de GPS y clima tras el reposo y se valida la vigencia de los datos ante cambios de reloj.
+- **Notificaciones de navegación y despertar STR:** `NotificationReceiver` garantiza la resincronización tras despertar (`onPowerChanged(true)` y `ACTION_SCREEN_ON`), protege `registerScreenOnReceiver()`, preserva la ventana de gracia de 15 s si el propietario activo sigue malformado e invalida `inventoryReady` solo cuando falla la lectura. Se recuperan los callbacks cuando cambia el servicio tras el reposo.
 
 ---
 
@@ -83,7 +68,7 @@ versionCode: 65
 
 ### ⚙️ Ajustes, ciclo de vida y accesibilidad
 - **Contratos existentes preservados:** Se mantienen sin cambios `switchObdEnabled` (olvida adaptador al apagar), `SettingsHierarchyStyler` (`height == 1 || width == 1`), `SettingsOperationalNoticesController` (`alpha = 0.55f` sin avisos) y `tab_user_profile.xml` (`64dp`) para respetar sus pruebas de contrato vigentes.
-- **Diagnósticos y `PerfProbe`:** `sampleInFlight` con orden estricto de locks (`sessionLock -> closeLock`), `WeakReference<Window>` y guarda `DESTROYED` en `attachFrames()`, `Locale.US` en informes, parser de `/proc/stat` sin `Regex` en `CpuThreadSampler` y `@Volatile var failure` en `PerformanceRuntimeJournal`.
+- **Diagnósticos y `PerfProbe`:** `sampleInFlight` con orden estricto de locks (`sessionLock -> closeLock`), `WeakReference<Window>` y guarda `DESTROYED` en `attachFrames()`, `Locale.US` en informes, parser de `/proc/stat` sin `Regex` en `CpuThreadSampler` y `@Volatile var failure` en `PerformanceRuntimeJournal`. Se acotan las operaciones de almacenamiento y se protege la recuperación de registros cuando una exportación USB se bloquea.
 
 ### 📱 Cajón de apps y verificación
 - **Concurrencia de iconos:** `DispatcherProvider.iconLoader` (`Dispatchers.IO.limitedParallelism(2)`) aísla las cargas de `PackageManager` y decodificación de bitmaps respecto a `DispatcherProvider.telemetry`.
