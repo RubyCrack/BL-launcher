@@ -1,8 +1,8 @@
-versionCode: 66
+versionCode: 67
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
-> **Fecha**: 2026-12-29
+> **Fecha**: 2026-12-31
 
 > [!NOTE]
 > **Canal pre-release.** Entrega preliminar de la serie **v3.8.1**, enfocada en diagnósticos OBD-II / C4 (FAP, DTC, Eolys, presión de rail y marcha estimada), consumo instantáneo filtrado (`> 30 km/h`), fluidez de Classic minimal y Home, seguridad en marcha en Ajustes, accesibilidad del cajón de aplicaciones/dock y control directo de LEDs físicos en radios Jancar AC8257.
@@ -15,6 +15,7 @@ versionCode: 66
 - **Consumo instantáneo filtrado por velocidad (`> 30 km/h`):** Oculta las lecturas cuando la velocidad es `<= 30 km/h` o no está disponible, usando la misma cadena `CAN ?: OBD ?: GPS` para consumo instantáneo y media acumulada. El registro de diagnóstico conserva el valor crudo junto con el estado de filtrado.
 - **Alarmas PSA tolerantes a nulos:** Se omiten entradas `Parcelable` nulas sin descartar las alertas válidas. Puertas, luces, intermitentes y temperatura exterior vencen según su propia última lectura, aunque sigan llegando RPM u otros datos CANBUS.
 - **Herramientas de telemetría:** `scripts/analyze-fuel-telemetry.py` alineado al umbral `> 30 km/h` y nuevo analizador CAN PSA.
+- **Continuidad de telemetría:** Se preservan las lecturas válidas durante transiciones de alimentación y se evita reutilizar datos caducados al recuperar la conexión.
 
 ### 🔌 OBD2, FAP/DPF, DTC y Eolys
 - **Parseo CAN unificado y códigos de avería (DTC):** Unificado el parseo `ATH1` y añadida la lectura de DTC PSA mediante `ObdDtc`.
@@ -25,16 +26,19 @@ versionCode: 66
 - **Autoconexión y `0101`/`0121`:** Reintento cada `15 s` durante 3 minutos (12 intentos, incluido `BLUETOOTH_UNAVAILABLE`) y después cada `60 s`. Lectura única multi-ECU de `0101`/`0121` y respaldo automático de `0142` a `ATRV`.
 - **Autoarranque de grabación OBD:** El interruptor de inicio automático ahora arranca una sesión de diagnóstico **OBD** en vez de CAN (si hay adaptador configurado). El aviso `"Registro OBD Auto-Iniciado"` se retrasa 5 s y solo se muestra si esa misma sesión sigue activa en `RECORDING`.
 - **Exportación y UX en Ajustes:** Exportación SAF fuera del hilo único de almacenamiento, aviso `polite` de accesibilidad en el detalle de sonda y caché de icono de dispositivo durante ráfagas BLE.
+- **Lecturas y grabación FAP:** Se amplía la identificación del FAP del C4 y se protege la publicación de lecturas ante cambios de adaptador, reposo y ciclos de alimentación. La interpretación de valores específicos requiere validación en el vehículo.
 
 ### 🏎️ Classic OBD, Performance y efectos
 - **Tacómetro amortiguado:** Física amortiguada crítica sin sobreoscilación, límite de `20 fps` (`50 ms`) en Classic minimal, reconstrucción selectiva de *shaders* y umbral `1f` consistente en `AngularTachoView`.
 - **Menos *jank* en Classic minimal:** Tarjetas pre-mezcladas opacas, *glows* (`neon`/`thermal`/`metal`) desactivados en `minimal`, `RadioWaveView` opaco sin degradado cuando `!isThermalGlowEnabled` y sincronización con `postOnAnimationDelayed`. Classic, Card y Performance evitan actualizar elementos ocultos y recuperan los valores al mostrarlos. Se corrigió el recorte de la aguja sobre la velocidad digital.
 - **Performance y efectos visuales:** La lectura FAP se limpia al pausar y se recupera al reanudar; Canvas aplica modo e intensidad juntos; los indicadores omiten el halo metálico en `WARM` y `HOT`; y la batería reutiliza `resolveBatteryVoltage()` (`0142` / `ATRV`). Las métricas de frames activan sus listeners bajo demanda y los liberan cuando dejan de ser necesarios.
+- **Trabajo gráfico en segundo plano:** El vinilo, el ecualizador y los fondos reducen sus actualizaciones cuando Home queda oculto y recuperan su presentación al volver.
 
 ### 🎵 Música, radio y Spotify
 - **Ecualizador de radio y fondo:** `ClassicMusicPanelLayout` coloca `radioWaveView` a la derecha del álbum sin recortes ni solapes; `RadioWaveView` pausa la captura con tamaño `0×0`; y el fondo dinámico en Classic es opaco (`alpha = 1f`) en radio y `0.72` en Spotify/apps de música.
 - **Spotify y STR:** Protección frente a proxies OEM (`com.jancar.services`) y rearmado de auto-launch tras `ACC_OFF → ACC_ON`. Se estabiliza la recuperación de metadatos y del fondo al cambiar de canción o volver a Home.
 - **Reproducción y recuperación:** `HomeVinylController` usa `postOnAnimationDelayed` con guardas de ciclo de vida; `HomeMusicBackdropController` comparte `lifecycleScope`; FFT omitida en silencio; y se eliminan reevaluaciones duplicadas de radio al salir de marcha atrás o despertar por ACC.
+- **Cambios de fuente y carátulas:** Se refuerza la continuidad entre radio, Bluetooth y Spotify, la publicación de carátulas y la recuperación del fondo. Se ajustan la legibilidad, los controles y las animaciones del widget en Classic, Card y Performance.
 
 ### 📱 Cajón de aplicaciones y dock
 - **Carga de iconos y caché:** Nuevo `DispatcherProvider.iconLoader` dedicado para no competir con telemetría/GPS; `AppIconCache` mide tamaño real en memoria (`allocationByteCount / 1024`), reescala iconos grandes y cachea fallos negativos para evitar IPC repetido.
@@ -56,6 +60,8 @@ versionCode: 66
 - **Memoria, Spotify/ZLink y retorno a Home:** `Spotify` (`com.spotify.music` y `com.spotify.lite`) y `ZLink` quedan siempre protegidos frente al optimizador de memoria aunque cambie la fuente a radio sin notificaciones; la limpieza activa se cancela en `onPause()`, `ACC_OFF` y `detach()`; y en Android 14+ se devuelve `LOCAL_ONLY` sin consultar ni detener apps de terceros. `BlackBirdApplication.onTrimMemory()`/`onLowMemory()` unifican el vaciado de cachés de iconos y carátulas; `SpotifyArtworkLoader` evita rellenar la caché tras un `trimMemory()` en vuelo; y al volver de Spotify o ZLink se conservan los colores cacheados de la canción liberando el fondo grande en `TRIM_MEMORY_UI_HIDDEN`.
 - **Radares, GPS y `SafeRouteView`:** `RadarCanonicalizer` respeta `ClockSanity` (evitando que relojes AC8257 de 2018 o futuros borren radares válidos) y aplica el techo de 2.000 registros con deduplicación entre zonas; `HomeTelemetryCoordinator` mantiene vivo el vencimiento del mapa bajo GPS impreciso continuo; `MapManager.expireLocation()` y el filtro de precisión protegen el overlay; `RadarRelevancePolicy` detecta radares a `0 m` en rumbo sur; `RadarRuntimeController` conserva `queryAnchor` tras `ACC_OFF` y evita degradar `READY / NETWORK` a `STALE_CACHE` a los 5 km; y `SafeRouteView` escala sus textos de estado sin truncarlos en modo compacto. Se refuerza la recuperación de GPS y clima tras el reposo y se valida la vigencia de los datos ante cambios de reloj.
 - **Notificaciones de navegación y despertar STR:** `NotificationReceiver` garantiza la resincronización tras despertar (`onPowerChanged(true)` y `ACTION_SCREEN_ON`), protege `registerScreenOnReceiver()`, preserva la ventana de gracia de 15 s si el propietario activo sigue malformado e invalida `inventoryReady` solo cuando falla la lectura. Se recuperan los callbacks cuando cambia el servicio tras el reposo.
+- **Llamadas y servicios Jancar:** Se corrigen la presentación de llamadas Bluetooth y el retorno a Home. Se refuerza la recuperación de los clientes OEM tras cambios de estado.
+- **Arranque en frío:** La creación de clientes de clima se difiere hasta que se necesitan. Las mediciones en emulador todavía no demuestran una reducción del tiempo total de arranque.
 
 ---
 
@@ -75,7 +81,7 @@ versionCode: 66
 
 ### 📱 Cajón de apps y verificación
 - **Concurrencia de iconos:** `DispatcherProvider.iconLoader` (`Dispatchers.IO.limitedParallelism(2)`) aísla las cargas de `PackageManager` y decodificación de bitmaps respecto a `DispatcherProvider.telemetry`.
-- **Verificación:** Compilación debug correcta, 3.753 pruebas unitarias y 152 pruebas Android 9 seleccionadas aprobadas.
-- **Pendiente en hardware real:** Validación en radio Android 9 física (`1024×600` / `800×480 hdpi`, PowerVR GE8300, `fontScale=1.3`, contraste al sol, ACC/audio real y ELM327/BLE en coche).
+- **Verificación:** Compilación debug correcta y 3.813 pruebas unitarias aprobadas. Se ejecutaron pruebas instrumentadas seleccionadas de música y Home en Android 9.
+- **Pendiente en hardware real:** Validación del FAP y las transiciones ACC/STR en radio Android 9 física (`1024×600` / `800×480 hdpi`, PowerVR GE8300, `fontScale=1.3`, contraste al sol, ACC/audio real y ELM327/BLE en coche).
 
 </details>
