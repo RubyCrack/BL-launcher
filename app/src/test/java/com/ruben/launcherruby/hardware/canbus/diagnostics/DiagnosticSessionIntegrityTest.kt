@@ -251,6 +251,32 @@ class DiagnosticSessionIntegrityTest {
     }
 
     @Test
+    fun reservedEventsShareTheHardLimitAndStayInOrderAcrossStop() {
+        val queue = ArrayDeque<Runnable>()
+        val admission = DiagnosticSessionAdmission(maxPendingEvents = 3, reservedEventSlots = 2) { queue.addLast(it) }
+        val seen = mutableListOf<String>()
+        val append: (Long, String, Long) -> Unit = { token, event, dropped -> seen += "$token:$event:$dropped" }
+
+        val first = admission.start { seen += "start:$it" }
+        assertTrue(admission.log("pid", append))
+        assertFalse(admission.log("pid-overflow", append))
+        assertTrue(admission.log("fap-one", first, useReservedCapacity = true, command = append))
+        assertTrue(admission.log("fap-two", first, useReservedCapacity = true, command = append))
+        assertFalse(admission.log("fap-overflow", first, useReservedCapacity = true, command = append))
+        admission.stop { token, dropped -> seen += "stop:$token:$dropped" }
+        assertFalse(admission.log("after-stop", first, useReservedCapacity = true, command = append))
+        val second = admission.start { seen += "start:$it" }
+        assertFalse(admission.log("wrong-token", first, useReservedCapacity = true, command = append))
+        assertFalse(admission.log("new-at-limit", second, useReservedCapacity = true, command = append))
+
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+        assertTrue(admission.log("new-fap", second, useReservedCapacity = true, command = append))
+        queue.removeFirst().run()
+
+        assertEquals(listOf("start:1", "1:pid:0", "1:fap-one:1", "1:fap-two:0", "stop:1:1", "start:2", "2:new-fap:1"), seen)
+    }
+
+    @Test
     fun droppedEventsAggregateAndRecoverWhenACommandDrains() {
         val queue = ArrayDeque<Runnable>()
         val admission = DiagnosticSessionAdmission(

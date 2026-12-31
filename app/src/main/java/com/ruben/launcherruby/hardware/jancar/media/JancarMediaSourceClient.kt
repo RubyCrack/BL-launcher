@@ -53,7 +53,10 @@ object JancarMediaSourceClient {
         val powerRevision: Long? = null
     ) {
         internal fun isCurrentRadio(nowMs: Long, revision: Long): Boolean =
-            MediaSourceCatalog.isRadioSource(source) && powerRevision == revision &&
+            MediaSourceCatalog.isRadioSource(source) && isCurrent(nowMs, revision)
+
+        internal fun isCurrent(nowMs: Long, revision: Long): Boolean =
+            powerRevision == revision &&
                 lastSampleAtMs > 0L && nowMs - lastSampleAtMs in 0L..5_000L
 
         // MediaSourceCatalog, no sourceName() del objeto: llamar al singleton dispararía su

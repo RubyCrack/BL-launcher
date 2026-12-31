@@ -23,9 +23,10 @@ class C4EolysProbeTest {
     }
 
     @Test fun identifiedE5ReadsPercentAndFaultsWithTheirStatusThenExits() = runBlocking {
-        val report = C4EolysProbe.read(exchange = ::exchange)
+        val report = C4EolysProbe.read(wallClockMs = { 2_000L }, exchange = ::exchange)
         assertEquals(C4EolysReport("9685749780", 89, ObdDtcStatus.OK,
-            ObdDtcReport("17", "601", listOf(ObdDtcCode("P1434", 0x27), ObdDtcCode("B1811", 0x80)), ObdDtcStatus.OK)), report)
+            ObdDtcReport("17", "601", listOf(ObdDtcCode("P1434", 0x27), ObdDtcCode("B1811", 0x80)), ObdDtcStatus.OK),
+            readAtMillis = 2_000L), report)
         assertEquals(listOf("ATSH6C1", "ATCRA601", "ATCAF1", "ATCFC1", "ATFCSH6C1", "ATFCSD300000", "ATFCSM1",
             "10C0", "21D7", "21D4", "17FF00", "1081"), commands)
     }
@@ -61,6 +62,7 @@ class C4EolysProbeTest {
         replies["17FF00"] = "601 02 57 00"
         val report = C4EolysProbe.read(exchange = ::exchange)
         assertNull(report.percent)
+        assertNull(report.readAtMillis)
         assertEquals(ObdDtcStatus.INVALID, report.status)
         assertEquals(ObdDtcReport("17", "601", emptyList(), ObdDtcStatus.OK), report.faults)
     }
@@ -70,10 +72,11 @@ class C4EolysProbeTest {
             replies.remove(command)
             var saved: C4EolysReport? = null
             try {
-                C4EolysProbe.read({ saved = it }, ::exchange)
+                C4EolysProbe.read(onReading = { saved = it }, wallClockMs = { 2_000L }, exchange = ::exchange)
                 fail()
             } catch (_: IOException) {
                 assertEquals(89, saved?.percent)
+                assertEquals(2_000L, saved?.readAtMillis)
                 assertEquals(command == "1081", saved?.faults != null)
                 assertEquals(command, commands.last())
             }

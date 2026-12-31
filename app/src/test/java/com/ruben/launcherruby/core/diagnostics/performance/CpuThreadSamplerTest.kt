@@ -79,9 +79,18 @@ class CpuThreadSamplerTest {
     }
 
     @Test
+    fun `lee contadores con signo y admite campos posteriores opacos`() {
+        val counters = "123 (tile ) worker) \t S 1 123 0 0 -1 4194624 500 0 0 0 -2 +5"
+        assertEquals(3L, CpuThreadSampler.parseStatJiffies("$counters\n"))
+        assertEquals(3L, CpuThreadSampler.parseStatJiffies("$counters 0  -20 \t unreadable\n"))
+    }
+
+    @Test
     fun `stat malformado devuelve null`() {
         assertNull(CpuThreadSampler.parseStatCpuMs("garbage"))
         assertNull(CpuThreadSampler.parseStatCpuMs("123 (x) S 1 2"))
         assertNull(CpuThreadSampler.parseStatJiffies("1 2 3 4 5 6 7 8 9 10 11 12 13 14"))
+        assertNull(CpuThreadSampler.parseStatJiffies("123 (x) S 1 123 0 0 -1 4194624 500 0 0 0 2"))
+        assertNull(CpuThreadSampler.parseStatJiffies("123 (x) S 1 123 0 0 -1 4194624 500 0 0 0 2 9223372036854775808 0"))
     }
 }

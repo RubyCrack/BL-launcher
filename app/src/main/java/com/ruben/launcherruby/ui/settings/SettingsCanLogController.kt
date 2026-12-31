@@ -23,7 +23,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticFileAllocator
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.ui.home.HomePhoneCallPreview
 import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.jancar.system.OemCaptureResult
 import kotlinx.coroutines.Job
@@ -115,10 +115,10 @@ class SettingsCanLogController(
         }
         // Debug: simula una llamada para previsualizar la phone card en Home sin que llame nadie.
         // Cada toque cicla: entrante -> en llamada -> oculta. Volver a Home para ver el resultado.
-        if (com.ruben.launcherruby.BuildConfig.DEBUG) {
+        if (HomePhoneCallPreview.enabled) {
             tabBinding.btnPreviewPhoneCard.visibility = android.view.View.VISIBLE
             tabBinding.btnPreviewPhoneCard.setOnClickListener {
-                JancarBluetoothClient.previewCycleCallState()
+                HomePhoneCallPreview.cycle()
                 AlertUtils.show(context, "Phone card simulada — vuelve a Home para verla")
             }
         } else {
@@ -237,7 +237,9 @@ class SettingsCanLogController(
                 onStartAccepted = { accepted = true },
                 onStartUncertain = { startUncertain = true },
                 onLateStartRejected = {
-                    deleteEmptyLogcat(file)
+                    withContext(DispatcherProvider.storage) {
+                        deleteEmptyLogcat(file)
+                    }
                 },
                 onStarted = {
                     AlertUtils.show(context, "Capturando logcat OEM…")

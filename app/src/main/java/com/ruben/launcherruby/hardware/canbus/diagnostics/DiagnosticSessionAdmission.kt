@@ -9,6 +9,7 @@ package com.ruben.launcherruby.hardware.canbus.diagnostics
  */
 internal class DiagnosticSessionAdmission(
     private val maxPendingEvents: Int = DEFAULT_MAX_PENDING_EVENTS,
+    private val reservedEventSlots: Int = 0,
     private val enqueue: (Runnable) -> Unit
 ) {
     enum class PeriodicWork { BACKUP, HEALTH }
@@ -29,6 +30,7 @@ internal class DiagnosticSessionAdmission(
 
     init {
         require(maxPendingEvents > 0) { "maxPendingEvents must be greater than zero" }
+        require(reservedEventSlots in 0 until maxPendingEvents) { "reservedEventSlots must leave room for ordinary events" }
     }
 
     private val lock = Any()
@@ -110,16 +112,23 @@ internal class DiagnosticSessionAdmission(
      * of events dropped since the previous accepted event for this generation.
      */
     fun log(event: String, command: (Long, String, Long) -> Unit): Boolean =
-        log(event, expectedToken = null, command)
+        log(event, expectedToken = null, command = command)
 
-    fun log(event: String, expectedToken: Long?, command: (Long, String, Long) -> Unit): Boolean {
+    fun log(
+        event: String,
+        expectedToken: Long?,
+        useReservedCapacity: Boolean = false,
+        command: (Long, String, Long) -> Unit
+    ): Boolean {
         if (!accepting || (expectedToken != null && generation != expectedToken)) return false
         return synchronized(lock) {
             if (!accepting || (expectedToken != null && generation != expectedToken)) return@synchronized false
 
             val token = generation
             val generationState = generationStates.getOrPut(token) { GenerationState() }
-            if (pendingEventsTotal >= maxPendingEvents) {
+            // Both classes share the same FIFO and hard limit. Ordinary events leave room for reserved events.
+            val capacity = if (useReservedCapacity) maxPendingEvents else maxPendingEvents - reservedEventSlots
+            if (pendingEventsTotal >= capacity) {
                 generationState.droppedEvents++
                 generationState.droppedTotal++
                 return@synchronized false

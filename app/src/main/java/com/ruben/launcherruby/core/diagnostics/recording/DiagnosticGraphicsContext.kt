@@ -40,7 +40,12 @@ internal class DiagnosticHomeContextRegistry {
         if (current.token == token) current = current.copy(applied = values.toMap())
     }
     @Synchronized fun motion(token: Long, canvas: Boolean, playing: Boolean, startup: Boolean, speedSuppressed: Boolean) {
-        if (current.token == token) current = current.copy(canvas = canvas, playing = playing, startup = startup, speedSuppressed = speedSuppressed)
+        val previous = current
+        if (previous.token != token) return
+        if (previous.canvas == canvas && previous.playing == playing &&
+            previous.startup == startup && previous.speedSuppressed == speedSuppressed
+        ) return
+        current = previous.copy(canvas = canvas, playing = playing, startup = startup, speedSuppressed = speedSuppressed)
     }
 }
 

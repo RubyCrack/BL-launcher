@@ -4,7 +4,8 @@ internal data class C4EolysReport(
     val partNumber: String? = null,
     val percent: Int? = null,
     val status: ObdDtcStatus,
-    val faults: ObdDtcReport? = null
+    val faults: ObdDtcReport? = null,
+    val readAtMillis: Long? = null
 )
 
 internal object C4EolysProbe {
@@ -18,6 +19,7 @@ internal object C4EolysProbe {
 
     suspend fun read(
         onReading: (C4EolysReport) -> Unit = {},
+        wallClockMs: () -> Long = System::currentTimeMillis,
         exchange: suspend (String) -> String
     ): C4EolysReport {
         for (command in setup) {
@@ -27,7 +29,7 @@ internal object C4EolysProbe {
         }
         val session = ObdCanReply(ObdDtc.SOURCE_EOLYS_PUMP, 0x10, exchange("10C0").lines(), "10C0")
         if (session.payload?.getOrNull(1) != 0xC0) return C4EolysReport(status = session.failure ?: ObdDtcStatus.INVALID)
-        val level = readLevel(onReading, exchange)
+        val level = readLevel(onReading, wallClockMs, exchange)
         onReading(level)
         val result = if (level.partNumber != null && level.status != ObdDtcStatus.UNVALIDATED) {
             level.copy(faults = ObdDtc.decodePsa(ObdDtc.SOURCE_EOLYS_PUMP, exchange("17FF00"))).also(onReading)
@@ -39,6 +41,7 @@ internal object C4EolysProbe {
 
     private suspend fun readLevel(
         onReading: (C4EolysReport) -> Unit,
+        wallClockMs: () -> Long,
         exchange: suspend (String) -> String
     ): C4EolysReport {
         var failure = ObdDtcStatus.NO_DATA
@@ -61,7 +64,8 @@ internal object C4EolysProbe {
             onReading(C4EolysReport(part, null, ObdDtcStatus.NO_DATA))
             val level = ObdCanReply(ObdDtc.SOURCE_EOLYS_PUMP, 0x21, exchange("21D4").lines(), "21D4")
             val percent = level.payload?.takeIf { it.size == 3 && it[1] == 0xD4 && it[2] <= 100 }?.last()
-            return C4EolysReport(part, percent, if (percent == null) level.failure ?: ObdDtcStatus.INVALID else ObdDtcStatus.OK)
+            val status = if (percent == null) level.failure ?: ObdDtcStatus.INVALID else ObdDtcStatus.OK
+            return C4EolysReport(part, percent, status, readAtMillis = percent?.let { wallClockMs() })
         }
         return if (unvalidatedPart != null) C4EolysReport(partNumber = unvalidatedPart, status = ObdDtcStatus.UNVALIDATED)
         else C4EolysReport(status = failure)

@@ -242,15 +242,19 @@ internal object ObdProbe {
         trace: ObdTrace?,
         manual: Boolean = false,
         restoreAfter: Boolean = true,
+        wallClockMs: () -> Long = System::currentTimeMillis,
         onReading: (C4FapResult) -> Unit = {}
     ): C4FapResult {
         require(!manual || trace != null) { "Manual FAP read requires a trace" }
         return withTimeout(if (manual) 45_000L else 6_000L) {
             var changedAdapterSettings = false
-            var decoded = false
+            var decoded: C4FapResult? = null
             fun capture(value: C4FapResult) {
-                decoded = true
-                onReading(value)
+                val captured = if (value is C4FapResult.Success) {
+                    value.copy(reading = value.reading.copy(readAtMillis = wallClockMs()))
+                } else value
+                decoded = captured
+                onReading(captured)
             }
             suspend fun runProbe(): C4FapResult =
                 C4FapProbe.read(probeUds = manual, trace = trace, onDecoded = ::capture) { command ->
@@ -272,7 +276,7 @@ internal object ObdProbe {
                     }
                 }
             val result = if (manual) withTimeout(12_000L) { runProbe() } else runProbe()
-            if (!decoded) onReading(result)
+            if (decoded == null) capture(result)
             // The session owner closes an unsynchronized stream before retrying.
             if (changedAdapterSettings) {
                 if (manual || restoreAfter) restoreEobd(port, trace)
@@ -281,10 +285,10 @@ internal object ObdProbe {
                     val probeEolys = manualTrace.diagnosticsSnapshot().dtcs.any {
                         it.mode == ObdDtc.MODE_PSA && it.source == ObdDtc.SOURCE_ENGINE
                     }
-                    readManualDiagnostics(port, manualTrace, probeEolys = probeEolys, restoreAfter = restoreAfter)
+                    readManualDiagnostics(port, manualTrace, probeEolys, restoreAfter, wallClockMs)
                 }
             }
-            result
+            requireNotNull(decoded)
         }
     }
 
@@ -299,7 +303,8 @@ internal object ObdProbe {
         port: ObdTransport,
         trace: ObdTrace,
         probeEolys: Boolean,
-        restoreAfter: Boolean
+        restoreAfter: Boolean,
+        wallClockMs: () -> Long
     ) {
         // ATSP0 can rediscover a different protocol. Only decode 11-bit CAN replies with headers.
         if (!ObdHexDecoder.isCan11BitProtocol(exchange(port, trace, "ATDPN", 1_000L))) return
@@ -319,7 +324,7 @@ internal object ObdProbe {
             return
         }
         trace.setEolys(C4EolysReport(status = ObdDtcStatus.NO_DATA))
-        val report = C4EolysProbe.read(onReading = trace::setEolys) { command ->
+        val report = C4EolysProbe.read(onReading = trace::setEolys, wallClockMs = wallClockMs) { command ->
             exchange(port, trace, command, 1_500L) { partial ->
                 trace.event("EOLYS_INCOMPLETE command=$command reply=${partial.trim()}")
             }

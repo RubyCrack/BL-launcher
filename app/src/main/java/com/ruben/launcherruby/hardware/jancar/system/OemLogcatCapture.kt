@@ -35,7 +35,7 @@ internal suspend fun captureOemLogcatFor(
     stop: suspend () -> OemCaptureResult,
     onStartAccepted: () -> Unit = {},
     onStartUncertain: () -> Unit = {},
-    onLateStartRejected: () -> Unit = {},
+    onLateStartRejected: suspend () -> Unit = {},
     onStarted: () -> Unit = {},
     afterLateStop: suspend (OemCaptureResult) -> Unit = {},
     afterStop: suspend (OemCaptureResult) -> Unit = {}
@@ -111,7 +111,7 @@ private fun stopAfterLateStart(
     startResult: Deferred<Boolean>,
     stop: suspend () -> OemCaptureResult,
     afterLateStop: suspend (OemCaptureResult) -> Unit,
-    onLateStartRejected: () -> Unit
+    onLateStartRejected: suspend () -> Unit
 ) {
     // shortcut: a wedged Binder keeps captures blocked; upgrade if OEM adds cancellable START.
     val cleanupScope = CoroutineScope(stopScope.coroutineContext.minusKey(Job) + SupervisorJob())

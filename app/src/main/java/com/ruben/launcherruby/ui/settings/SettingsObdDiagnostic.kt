@@ -25,7 +25,7 @@ internal fun Context.formatObdDiagnostic(attempt: C4FapSnapshot): String = build
     })
     val previous = attempt.lastReading
     if (outcome !is C4FapResult.Success && previous != null) {
-        val date = dateFormat.format(Date(previous.readAtMillis))
+        val date = previous.readAtMillis.takeIf { it > 0L }?.let { dateFormat.format(Date(it)) } ?: "--"
         append("\n\n").appendLine(getString(R.string.settings_obd_c4_fap_last_valid, date))
         append(formatC4FapReading(previous))
     }

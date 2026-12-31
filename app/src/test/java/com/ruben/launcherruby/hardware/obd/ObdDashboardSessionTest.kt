@@ -208,8 +208,43 @@ class ObdDashboardSessionTest {
         assertTrue(fap.publish("ELM", 1, C4FapResult.Unvalidated))
         val snapshot = requireNotNull(fap.current())
         assertNull(snapshot.lastReading)
-        assertFalse(ObdDiagnosticRecording.fapSnapshotLine(snapshot).contains("soot"))
+        val line = ObdDiagnosticRecording.fapSnapshotLine(snapshot)
+        assertFalse(line.contains("soot"))
+        assertTrue(line.contains("readingSource=none readingAgeMs=--"))
+        assertTrue(line.contains("eolysSource=none eolysStatus=-- eolysPercent=--"))
         assertFalse(fap.canReadAutomatically("ELM", 1))
+    }
+
+    @Test fun recordingHeaderMarksItsSnapshotAndDatesAsCached() {
+        val reading = C4FapReading(false, 108, 674, 1.186, 0, 96, 7_160, readAtMillis = 2_000)
+        val eolys = C4EolysReport(percent = 89, status = ObdDtcStatus.OK, readAtMillis = 2_300)
+        val diagnostics = ObdManualDiagnostics(emptyMap(), emptyList(), eolys, atMillis = 2_500)
+        val snapshot = C4FapSnapshot(C4FapResult.Success(reading), 2_300, reading, diagnostics)
+
+        val cached = ObdDiagnosticRecording.fapSnapshotLine(snapshot, observedAtMillis = 4_000, cached = true)
+        assertTrue(cached.contains("attemptUtc=1970-01-01T00:00:02.300Z source=cache readingSource=cache"))
+        assertTrue(cached.contains("readingUtc=1970-01-01T00:00:02Z format=PSA_RE readingAgeMs=2000"))
+        assertTrue(cached.contains("eolysSource=cache eolysStatus=OK eolysPercent=89 eolysUtc=1970-01-01T00:00:02.300Z eolysAgeMs=1700"))
+
+        val clockMovedBack = ObdDiagnosticRecording.fapSnapshotLine(snapshot, observedAtMillis = 1_500, cached = true)
+        assertTrue(clockMovedBack.contains("readingAgeMs=0 "))
+        assertTrue(clockMovedBack.endsWith("eolysAgeMs=0"))
+    }
+
+    @Test fun publishingUsesTheCaptureTimeAndNeverBorrowsItForAnotherReading() {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val fap = C4FapState(adapter, power) { adapter.value }
+        val captured = C4FapReading(false, 108, 674, 1.186, 0, 96, 7_160, readAtMillis = 2_000)
+        assertTrue(fap.publish("ELM", 1, C4FapResult.Success(captured)))
+        assertEquals(captured, fap.current()?.lastReading)
+
+        val undated = captured.copy(distanceSinceRegenerationKm = 109, readAtMillis = 0L)
+        val unfinishedPump = ObdTrace().apply { setEolys(C4EolysReport(status = ObdDtcStatus.NO_DATA)) }
+        assertTrue(fap.publish("ELM", 1, C4FapResult.Success(undated), trace = unfinishedPump))
+        val line = ObdDiagnosticRecording.fapSnapshotLine(requireNotNull(fap.current()))
+        assertTrue(line.contains("readingUtc=-- format=PSA_RE readingAgeMs=--"))
+        assertTrue(line.contains("eolysStatus=NO_DATA eolysPercent=-- eolysUtc=-- eolysAgeMs=--"))
     }
 
     @Test fun manualTimeoutAfterSuccessPreservesReadingAndSuppressesAutomaticProbe() = runTest {

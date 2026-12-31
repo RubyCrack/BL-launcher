@@ -361,8 +361,12 @@ object JancarRadioClient {
                 val owner = binder ?: return@withContext false
                 owner to connectionGeneration
             }
-            fun recoveryStillAllowed(): Boolean =
-                com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.let {
+            fun recoveryStillAllowed(afterOpen: Boolean = false): Boolean =
+                isActive && JancarMediaSourceClient.snapshot.value.let { sample ->
+                    sample.isCurrent(android.os.SystemClock.elapsedRealtime(), power.powerRevision) &&
+                        (JancarMediaSourceClient.isNoMediaSource(sample.source) ||
+                            (afterOpen && JancarMediaSourceClient.isRadioSource(sample.source)))
+                } && JancarMcuEventMonitor.state.value.let {
                     it.powerAwake && it.powerRevision == power.powerRevision &&
                         !com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient.snapshot.value.isCallActive
                 } && synchronized(bindingLock) {
@@ -373,7 +377,7 @@ object JancarRadioClient {
                 data.writeStrongBinder(continuityCallback)
                 data.writeString(packageName)
             }
-            if (!recoveryStillAllowed()) return@withContext false
+            if (!recoveryStillAllowed(afterOpen = true)) return@withContext false
             val frequencyRestored = if (opened && frequency != UNKNOWN_INT) {
                 transactUnit(currentBinder, generation, TRANSACTION_SET_FREQ) { data -> data.writeInt(frequency) }
             } else {

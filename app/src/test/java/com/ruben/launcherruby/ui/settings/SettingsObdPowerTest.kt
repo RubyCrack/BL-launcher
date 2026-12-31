@@ -144,6 +144,7 @@ class SettingsObdPowerTest {
     }
 
     @Test fun sessionFapPublishesDeduplicatesAndInvalidatesOnSleepOrPowerCycle() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val fap = ObdDashboardTelemetry.live(app).fap
@@ -154,7 +155,7 @@ class SettingsObdPowerTest {
             isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
         }
         val original = power.value
-        val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12_000)
+        val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12_000, readAtMillis = 2_000L)
         val emitted = mutableListOf<C4FapReading?>()
         val collector = launch { fap.readings.collect { emitted += it } }
         try {
@@ -165,9 +166,8 @@ class SettingsObdPowerTest {
 
             assertTrue(fap.publish("BLE|$TEST_ADDRESS", 10L, C4FapResult.Success(reading)))
             runCurrent()
-            assertTrue(fap.current()?.lastReading!!.readAtMillis > 0)
-            assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
-            assertEquals(reading, emitted.last()?.copy(readAtMillis = 0L))
+            assertEquals(reading, fap.current()?.lastReading)
+            assertEquals(reading, emitted.last())
             val countAfterPublish = emitted.size
 
             // Unrelated MCU field change must not re-emit identical reading
@@ -183,8 +183,8 @@ class SettingsObdPowerTest {
 
             power.value = power.value.copy(powerAwake = true)
             runCurrent()
-            assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
-            assertEquals(reading, emitted.last()?.copy(readAtMillis = 0L))
+            assertEquals(reading, fap.current()?.lastReading)
+            assertEquals(reading, emitted.last())
 
             // New powerRevision permanently invalidates old reading
             power.value = power.value.copy(powerRevision = 11L)
@@ -194,7 +194,7 @@ class SettingsObdPowerTest {
 
             assertTrue(fap.publish("BLE|$TEST_ADDRESS", 11L, C4FapResult.Success(reading)))
             runCurrent()
-            assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
+            assertEquals(reading, fap.current()?.lastReading)
             fap.clear()
             runCurrent()
             assertNull(fap.current()?.lastReading)
@@ -204,6 +204,7 @@ class SettingsObdPowerTest {
             ObdDashboardTelemetry.forget(prefs)
             prefs.edit().remove(Prefs.Key.OBD_ENABLED).apply()
             power.value = original
+            Dispatchers.resetMain()
         }
     }
 

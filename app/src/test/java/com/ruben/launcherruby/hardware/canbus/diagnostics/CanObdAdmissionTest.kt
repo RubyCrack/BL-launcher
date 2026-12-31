@@ -16,6 +16,8 @@ class CanObdAdmissionTest {
     @Test fun obdEventsNeedBothExplicitEnablementAndAnAcceptingCanSession() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        CanBusDiagnosticLogger::class.java.getDeclaredField("initializationScheduled")
+            .apply { isAccessible = true }.setBoolean(CanBusDiagnosticLogger, false)
         CanBusDiagnosticLogger.initialize(context)
         val admission = CanBusDiagnosticLogger::class.java.getDeclaredField("sessionAdmission")
             .apply { isAccessible = true }.get(CanBusDiagnosticLogger) as DiagnosticSessionAdmission

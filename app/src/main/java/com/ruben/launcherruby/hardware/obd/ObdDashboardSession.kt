@@ -123,32 +123,34 @@ internal class C4FapState(
         trace: ObdTrace? = null
     ): Boolean {
         val now = System.currentTimeMillis()
-        val reading = (result as? C4FapResult.Success)?.reading?.copy(readAtMillis = now)
+        val reading = (result as? C4FapResult.Success)?.reading
         val diagnostics = if (automatic) null else trace?.diagnosticsSnapshot()
             ?.takeIf { it.diagnosticValues.isNotEmpty() || it.dtcs.isNotEmpty() || it.eolys != null }
             ?.copy(atMillis = now)
-        var accepted = false
-        entry.update { previous ->
-            accepted = false
-            if (!admits(adapter, powerRevision)) return@update previous
-            accepted = true
-            val sameCycle = previous?.takeIf { it.adapter == adapter && it.powerRevision == powerRevision }
-            val attempts = (sameCycle?.automaticAttempts ?: 0) + if (automatic) 1 else 0
-            val retryAtMs = when {
-                result is C4FapResult.Success || result == C4FapResult.Unvalidated -> null
-                automatic -> if (attempts == 1 && (result == C4FapResult.TimedOut || result == C4FapResult.Transient)) {
-                    elapsedMs() + FAP_RETRY_DELAY_MS
-                } else null
-                else -> sameCycle?.retryAtMs
+        return ObdDiagnosticRecording.recordFapAttempt(automatic) {
+            var accepted: C4FapSnapshot? = null
+            entry.update { previous ->
+                accepted = null
+                if (!admits(adapter, powerRevision)) return@update previous
+                val sameCycle = previous?.takeIf { it.adapter == adapter && it.powerRevision == powerRevision }
+                val attempts = (sameCycle?.automaticAttempts ?: 0) + if (automatic) 1 else 0
+                val retryAtMs = when {
+                    result is C4FapResult.Success || result == C4FapResult.Unvalidated -> null
+                    automatic -> if (attempts == 1 && (result == C4FapResult.TimedOut || result == C4FapResult.Transient)) {
+                        elapsedMs() + FAP_RETRY_DELAY_MS
+                    } else null
+                    else -> sameCycle?.retryAtMs
+                }
+                val retained = sameCycle?.snapshot?.lastReading?.takeUnless {
+                    result == C4FapResult.Unvalidated && it.format.provisional
+                }
+                val extras = if (automatic) sameCycle?.snapshot?.diagnostics else diagnostics
+                val snapshot = C4FapSnapshot(result, now, reading ?: retained, extras)
+                accepted = snapshot
+                Entry(adapter, powerRevision, snapshot, attempts, retryAtMs)
             }
-            val retained = sameCycle?.snapshot?.lastReading?.takeUnless {
-                result == C4FapResult.Unvalidated && it.format.provisional
-            }
-            val extras = if (automatic) sameCycle?.snapshot?.diagnostics else diagnostics
-            Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: retained, extras),
-                attempts, retryAtMs)
+            accepted
         }
-        return accepted
     }
 
     fun clear() { entry.value = null }

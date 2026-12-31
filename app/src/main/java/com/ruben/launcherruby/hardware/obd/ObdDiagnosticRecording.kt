@@ -30,7 +30,7 @@ internal object ObdDiagnosticRecording {
     private val lock = Any()
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "obd-recording").apply { isDaemon = true } }
     private val exportExecutor = Executors.newSingleThreadExecutor { Thread(it, "obd-export").apply { isDaemon = true } }
-    private val admission = DiagnosticSessionAdmission(enqueue = executor::execute)
+    private val admission = DiagnosticSessionAdmission(reservedEventSlots = 4, enqueue = executor::execute)
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val scope by lazy { CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate) }
 
@@ -68,9 +68,11 @@ internal object ObdDiagnosticRecording {
     fun start(context: Context, session: DiagnosticSessionContext, ready: (Boolean) -> Unit, failed: () -> Unit): Boolean {
         val app = context.applicationContext
         val live = ObdDashboardTelemetry.live(app)
-        val initialFap = live.fap.current()
         val accepted = synchronized(lock) {
             if (sessionId != null) return@synchronized false
+            val initialFap = live.fap.current()?.let {
+                fapSnapshotLine(it, observedAtMillis = System.currentTimeMillis(), cached = true)
+            }
             val startedToken = admission.start { token ->
                 output?.let { runCatching { it.close() } }
                 output = null
@@ -92,7 +94,7 @@ internal object ObdDiagnosticRecording {
                     writerOwnerToken = token
                     openedOutput.writer.appendLine("SESSION_START schema=1 utc=${Instant.now()}")
                     openedOutput.writer.appendLine(session.reportLine())
-                    initialFap?.let { openedOutput.writer.appendLine(fapSnapshotLine(it)) }
+                    initialFap?.let { openedOutput.writer.appendLine(it) }
                     openedOutput.checkpoint()
                 }.isSuccess
                 val failedOwnSession = !opened && closeFailedWriter(token)
@@ -102,15 +104,6 @@ internal object ObdDiagnosticRecording {
                         if (opened && sessionId == session.id && admission.isAccepting) {
                             demand = scope.launch {
                                 val states = live.states
-                                launch {
-                                    var lastLogged = initialFap
-                                    live.fap.snapshots.collect { snapshot ->
-                                        if (snapshot != null && snapshot != lastLogged) {
-                                            log(session.id, fapSnapshotLine(snapshot))
-                                            lastLogged = snapshot
-                                        }
-                                    }
-                                }
                                 if (DiagnosticSource.CAN in session.sources) {
                                     launch(DispatcherProvider.io) {
                                         ObdFuelComparisonCapture(app, session.id).record {
@@ -183,22 +176,56 @@ internal object ObdDiagnosticRecording {
         DiagnosticRecordingState.refresh()
     }
 
-    internal fun fapSnapshotLine(snapshot: C4FapSnapshot): String = buildString {
+    // Serialize acceptance with the header snapshot and stop, without waiting for the writer.
+    internal fun recordFapAttempt(automatic: Boolean, publish: () -> C4FapSnapshot?): Boolean = synchronized(lock) {
+        val snapshot = publish() ?: return@synchronized false
+        acceptingSessionId?.let { log(it, fapSnapshotLine(snapshot, automatic = automatic), useReservedCapacity = true) }
+        true
+    }
+
+    internal fun fapSnapshotLine(
+        snapshot: C4FapSnapshot,
+        observedAtMillis: Long = snapshot.atMillis,
+        cached: Boolean = false,
+        automatic: Boolean = false
+    ): String = buildString {
         append("OBD_FAP_SNAPSHOT result=${snapshot.result.diagnosticLabel} attemptUtc=${Instant.ofEpochMilli(snapshot.atMillis)}")
+        append(" source=${if (cached) "cache" else "attempt"}")
+        val readingSource = when {
+            snapshot.lastReading == null -> "none"
+            cached || snapshot.result !is C4FapResult.Success -> "cache"
+            else -> "attempt"
+        }
+        append(" readingSource=$readingSource")
         snapshot.lastReading?.let { reading ->
-            append(" readingUtc=${Instant.ofEpochMilli(reading.readAtMillis)} format=${reading.format}")
+            val readAt = reading.readAtMillis.takeIf { it > 0L }
+            append(" readingUtc=${readAt?.let(Instant::ofEpochMilli) ?: "--"} format=${reading.format}")
+            append(" readingAgeMs=${readAt?.let { (observedAtMillis - it).coerceAtLeast(0L) } ?: "--"}")
             append(" regenerationActive=${reading.regenerationActive} distanceSinceRegenerationKm=${reading.distanceSinceRegenerationKm}")
             append(" averageRegenerationIntervalKm=${reading.averageRegenerationIntervalKm} sootGramsPerLitre=${reading.sootGramsPerLitre}")
             append(" differentialPressureMbar=${reading.differentialPressureMbar} ashPercent=${reading.ashPercent}")
             append(" estimatedReplacementDistanceKm=${reading.estimatedReplacementDistanceKm}")
+        } ?: append(" readingAgeMs=--")
+        val additive = snapshot.lastReading?.additive
+        append(" additiveRemainingMl=${additive?.remainingMl ?: "--"} additiveCapacityMl=${additive?.capacityMl ?: "--"}")
+        append(" additiveMinimumReached=${additive?.minimumReached ?: "--"}")
+        val eolys = snapshot.diagnostics?.eolys
+        val eolysSource = when {
+            eolys == null -> "none"
+            cached || automatic -> "cache"
+            else -> "attempt"
         }
+        append(" eolysSource=$eolysSource eolysStatus=${eolys?.status ?: "--"} eolysPercent=${eolys?.percent ?: "--"}")
+        val eolysReadAt = eolys?.readAtMillis
+        append(" eolysUtc=${eolysReadAt?.let(Instant::ofEpochMilli) ?: "--"}")
+        append(" eolysAgeMs=${eolysReadAt?.let { (observedAtMillis - it).coerceAtLeast(0L) } ?: "--"}")
     }
 
-    fun log(id: String?, line: String) = synchronized(lock) {
+    fun log(id: String?, line: String, useReservedCapacity: Boolean = false) = synchronized(lock) {
         if (id == null || id != sessionId || !admission.isAccepting) return@synchronized
         val failed = onFailure
         val safeLine = line.replace('\r', ' ').replace('\n', ' ').take(4096)
-        admission.log(safeLine) write@{ token, event, dropped ->
+        admission.log(safeLine, expectedToken = null, useReservedCapacity = useReservedCapacity) write@{ token, event, dropped ->
             val current = if (writerOwnerToken == token) output else return@write
             if (current == null) return@write
             try {

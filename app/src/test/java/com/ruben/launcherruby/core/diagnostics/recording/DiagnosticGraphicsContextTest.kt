@@ -36,6 +36,29 @@ class DiagnosticGraphicsContextTest {
         assertTrue(snapshot.configured.contains("vinyl=true"))
     }
 
+    @Test fun motionPublishesOnlyChangesForTheCurrentActivity() {
+        val registry = DiagnosticHomeContextRegistry()
+        val classic = registry.register("classic")
+        val initial = registry.current
+        val canvas = initial.copy(canvas = true)
+        val playing = canvas.copy(playing = true)
+        val startup = playing.copy(startup = true)
+        val restricted = startup.copy(speedSuppressed = true)
+
+        for (expected in listOf(initial, canvas, playing, startup, restricted)) {
+            registry.motion(classic, expected.canvas, expected.playing, expected.startup, expected.speedSuppressed)
+            val published = registry.current
+            assertEquals(expected, published)
+            registry.motion(classic, expected.canvas, expected.playing, expected.startup, expected.speedSuppressed)
+            assertSame(published, registry.current)
+        }
+
+        registry.register("card")
+        val replacement = registry.current
+        registry.motion(classic, canvas = true, playing = true, startup = true, speedSuppressed = true)
+        assertSame(replacement, registry.current)
+    }
+
     @Test fun backgroundAndReverseAreExplicitAndTokensStaySingleLine() {
         val registry = DiagnosticHomeContextRegistry()
         val token = registry.register("card")

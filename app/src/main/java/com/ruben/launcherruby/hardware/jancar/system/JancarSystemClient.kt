@@ -75,22 +75,34 @@ object JancarSystemClient {
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
-            synchronized(bindingLock) {
+            val (generation, prevDetached) = synchronized(bindingLock) {
                 if (!powerAwake) return
-                clearConnection()
-                val generation = connectionGeneration
-                val identity = binderSession.attach(service) { onBinderDied() }
-                if (identity == null) {
-                    if (connectionGeneration == generation) {
-                        clearConnection()
-                        reconnect.schedule()
-                    }
-                    return
+                val detached = clearConnectionLocked()
+                connectionGeneration to detached
+            }
+            binderSession.unlink(prevDetached)
+            val identity = binderSession.attach(service) { onBinderDied() }
+            if (identity == null) {
+                val (detached, shouldReconnect) = synchronized(bindingLock) {
+                    if (connectionGeneration == generation) clearConnectionLocked() to true
+                    else null to false
+                }
+                binderSession.unlink(detached)
+                if (shouldReconnect) reconnect.schedule()
+                return
+            }
+            var invalidated: Pair<IBinder, IBinder.DeathRecipient>? = null
+            synchronized(bindingLock) {
+                if (!binderSession.isCurrent(identity)) return
+                if (!powerAwake) {
+                    invalidated = clearConnectionLocked()
+                    return@synchronized
                 }
                 captureMemoryAppPackage {
                     // Completion tracked under bindingLock when readMemoryAppPackage succeeds.
                 }
             }
+            binderSession.unlink(invalidated)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -122,27 +134,32 @@ object JancarSystemClient {
         }
     }
 
-    fun start(context: Context) = synchronized(bindingLock) {
-        val contextApp = context.applicationContext
-        appContext = contextApp
-        if (!powerAwake) return@synchronized
-        if (bound) {
-            if (binder?.isBinderAlive != false) return@synchronized
-            clearConnection()
-            runCatching { contextApp.unbindService(connection) }
-            bound = false
+    fun start(context: Context) {
+        var detached: Pair<IBinder, IBinder.DeathRecipient>? = null
+        synchronized(bindingLock) {
+            val contextApp = context.applicationContext
+            appContext = contextApp
+            if (!powerAwake) return
+            if (bound) {
+                if (binder?.isBinderAlive != false) return
+                detached = clearConnectionLocked()
+                runCatching { contextApp.unbindService(connection) }
+                bound = false
+            }
+            val intent = Intent(SERVICE_ACTION).setPackage(SERVICE_PACKAGE)
+            bound = runCatching {
+                contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+            }.onFailure { error ->
+                CanBusDiagnosticLogger.log("ISYSTEM_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+            }.getOrDefault(false)
+            CanBusDiagnosticLogger.log("ISYSTEM_BIND_REQUEST accepted=$bound action=$SERVICE_ACTION pkg=$SERVICE_PACKAGE")
+            if (!bound) reconnect.schedule()
         }
-        val intent = Intent(SERVICE_ACTION).setPackage(SERVICE_PACKAGE)
-        bound = runCatching {
-            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onFailure { error ->
-            CanBusDiagnosticLogger.log("ISYSTEM_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
-        }.getOrDefault(false)
-        CanBusDiagnosticLogger.log("ISYSTEM_BIND_REQUEST accepted=$bound action=$SERVICE_ACTION pkg=$SERVICE_PACKAGE")
-        if (!bound) reconnect.schedule()
+        binderSession.unlink(detached)
     }
 
     internal fun setPowerAwake(context: Context, awake: Boolean) {
+        var detached: Pair<IBinder, IBinder.DeathRecipient>? = null
         val shouldBind = synchronized(bindingLock) {
             if (powerAwake == awake) return
             powerAwake = awake
@@ -151,12 +168,13 @@ object JancarSystemClient {
                 reconnect.connected()
                 appContext != null
             } else {
-                clearConnection()
+                detached = clearConnectionLocked()
                 if (bound) runCatching { context.applicationContext.unbindService(connection) }
                 bound = false
                 false
             }
         }
+        binderSession.unlink(detached)
         if (shouldBind) start(context)
     }
 
@@ -167,7 +185,7 @@ object JancarSystemClient {
         onStarted: () -> Unit = {},
         onStartAccepted: () -> Unit = {},
         onStartUncertain: () -> Unit = {},
-        onLateStartRejected: () -> Unit = {},
+        onLateStartRejected: suspend () -> Unit = {},
         afterLateStop: suspend (OemCaptureResult) -> Unit = {},
         afterStop: suspend (OemCaptureResult) -> Unit
     ): OemCaptureResult {
@@ -250,24 +268,32 @@ object JancarSystemClient {
     private fun onBinderDied() {
         synchronized(bindingLock) {
             CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
-            clearConnection(invalidateSession = false)
+            clearConnectionLocked(invalidateSession = false)
             reconnect.schedule()
         }
     }
 
     private fun handleDeadBinder(deadBinder: IBinder, generation: Long) {
-        synchronized(bindingLock) {
+        val detached = synchronized(bindingLock) {
             if (!binderSession.isCurrent(deadBinder, generation)) return
             CanBusDiagnosticLogger.log("ISYSTEM_DEAD_OBJECT")
-            clearConnection()
-            reconnect.schedule()
+            clearConnectionLocked().also {
+                reconnect.schedule()
+            }
         }
+        binderSession.unlink(detached)
     }
 
-    private fun clearConnection(invalidateSession: Boolean = true): Unit = synchronized(bindingLock) {
-        if (invalidateSession) binderSession.invalidate()
+    private fun clearConnectionLocked(invalidateSession: Boolean = true): Pair<IBinder, IBinder.DeathRecipient>? {
+        val detached = if (invalidateSession) binderSession.detachLocked(incrementGeneration = true) else null
         initialReadCompleted = false
         _memoryAppPackage.value = null
+        return detached
+    }
+
+    private fun clearConnection(invalidateSession: Boolean = true) {
+        val detached = synchronized(bindingLock) { clearConnectionLocked(invalidateSession) }
+        binderSession.unlink(detached)
     }
 
     private suspend fun deliverResult(callback: () -> Unit) {

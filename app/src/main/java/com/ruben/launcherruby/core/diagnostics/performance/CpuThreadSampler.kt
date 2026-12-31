@@ -70,7 +70,8 @@ class CpuThreadSampler internal constructor(
         internal fun parseStatJiffies(stat: String): Long? {
             val close = stat.lastIndexOf(')')
             if (close < 0) return null
-            val afterName = stat.substring(close + 1).trim().split(' ')
+            // Keep fields 14 and 15 separate and leave the unused tail as one token.
+            val afterName = stat.substring(close + 1).trim().split(' ', limit = 14)
             val utime = afterName.getOrNull(11)?.toLongOrNull() ?: return null
             val stime = afterName.getOrNull(12)?.toLongOrNull() ?: return null
             return utime + stime

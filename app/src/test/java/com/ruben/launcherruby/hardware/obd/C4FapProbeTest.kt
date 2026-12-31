@@ -44,7 +44,9 @@ class C4FapProbeTest {
             result = it
         }
 
-        assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), (result?.c4FapResult as? C4FapResult.Success)?.reading)
+        val reading = requireNotNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
+        assertTrue(reading.readAtMillis > 0L)
+        assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), reading.copy(readAtMillis = 0L))
         assertFalse(port.sent.contains("ATRV\r"))
         assertEquals(listOf("ATDPN", "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1",
             "ATFCSH6A8", "ATFCSD300000", "ATFCSM1", "21FE", "21CB"),
@@ -201,14 +203,60 @@ class C4FapProbeTest {
         List(7) { "OK>" } + listOf("601 02 50 C0>", "601 07 61 D7 96 85 74 97 80>", "601 03 61 D4 59>",
             "601 02 57 00>", "601 02 50 81>") + restoreReplies
 
+    @Test fun v9FfExtractsIndependentUnsignedFieldsAndOnlyTheRegenerationBit() {
+        // Synthetic payload to exercise offsets and limits, without assigning ECU semantics to the values.
+        val data = IntArray(37).apply {
+            this[9] = 0x12
+            this[10] = 0x34
+            this[11] = 0xFE
+            this[12] = 0x80
+            this[13] = 0xAB
+            this[14] = 0xCD
+            this[15] = 0x12
+            this[16] = 0x34
+            this[18] = 5
+            this[20] = 4
+            this[28] = 0xFF
+            this[29] = 0xFF
+            this[30] = 0x80
+        }
+        fun reply(bytes: List<Int>): String {
+            val payload = listOf(0x61, 0xFF) + bytes
+            val first = listOf(0x10, payload.size) + payload.take(6)
+            val consecutive = payload.drop(6).chunked(7).mapIndexed { index, chunk -> listOf(0x21 + index) + chunk }
+            return (listOf(first) + consecutive).joinToString("\n") { frame ->
+                frame.joinToString(" ") { "%02X".format(it) }
+            }
+        }
+        fun decode(bytes: List<Int>) = C4FapDecoder.reading(reply(bytes), headers = true, br2 = true,
+            c0Identity = C4FapDecoder.Identity.B7_V9)
+
+        data[27] = 0x01
+        val reading = requireNotNull(decode(data.toList()))
+        assertEquals(C4FapReading(false, 0xFFFF, 0x8000, 4.660, 0x1234, 0xFE, 0x80ABCD,
+            format = C4FapFormat.BR2_C0_FF_PROVISIONAL, additive = C4FapAdditive(4, 5, true)), reading)
+        data[27] = 0x04
+        assertEquals(reading.copy(regenerationActive = true, additive = C4FapAdditive(4, 5, false)), decode(data.toList()))
+        assertNull(decode(data.dropLast(1)))
+        assertNull(decode(data.toList() + 0))
+        assertNull(C4FapDecoder.reading(reply(data.toList()), headers = true, br2 = true,
+            c0Identity = C4FapDecoder.Identity.B7))
+    }
+
     @Test fun capturedB7V9UsesFullPsaOffsetsAndRestoresLivePids() = runTest {
         for (manual in listOf(false, true)) {
             val tail = if (manual) v9Manual else listOf("688 01 C2>") + restoreReplies
             val port = Port(*(v9Start + v9Record + tail + "41 0C 0E 10>").toTypedArray())
             val trace = ObdTrace(maxLines = 300)
-            val result = ObdProbe.readC4FapOnTransport(port, trace, manual)
+            val result = ObdProbe.readC4FapOnTransport(port, trace, manual, wallClockMs = {
+                when (port.sent.last().trim()) {
+                    "21CB8001" -> 1_000L
+                    "21D4" -> 2_000L
+                    else -> 3_000L
+                }
+            })
             val reading = (result as C4FapResult.Success).reading
-            assertEquals(C4FapReading(false, 108, 674, 1.186, 0, 96, 7160,
+            assertEquals(C4FapReading(false, 108, 674, 1.186, 0, 96, 7160, readAtMillis = 1_000L,
                 format = C4FapFormat.BR2_C0_FF_PROVISIONAL, additive = C4FapAdditive(914, 1020, false)), reading)
             assertEquals("Provisional", result.diagnosticLabel)
             assertTrue(trace.snapshot().contains("command=21CB8001 status=complete format=BR2_C0_FF_PROVISIONAL"))
@@ -218,6 +266,7 @@ class C4FapProbeTest {
                 assertEquals("688", reports.dtcs.first().source)
                 assertEquals(ObdDtcCode("P1434", 0x27), reports.dtcs.first().codes.single())
                 assertEquals(89, reports.eolys?.percent)
+                assertEquals(2_000L, reports.eolys?.readAtMillis)
                 assertEquals("601", reports.eolys?.faults?.source)
                 assertTrue(trace.snapshot().contains("FAP_RAW command=21FE reply=688"))
                 assertEquals(listOf("17FF00", "82", "ATD", "ATE0", "ATL0", "ATH0", "ATSP0", "0100",
@@ -380,7 +429,7 @@ class C4FapProbeTest {
         mockkObject(ObdDiagnosticRecording)
         try {
             every { ObdDiagnosticRecording.acceptingSessionId } returns "recording"
-            every { ObdDiagnosticRecording.log("recording", any()) } answers { events += secondArg<String>() }
+            every { ObdDiagnosticRecording.log("recording", any(), any()) } answers { events += secondArg<String>() }
             for (manual in listOf(false, true)) {
                 events.clear()
                 val port = br2Port("68801C2>", *(if (manual) manualReplies else restoreReplies).toTypedArray())
@@ -396,10 +445,59 @@ class C4FapProbeTest {
                 assertEquals(!manual, events.any { it.startsWith("OBD_FAP ") && it.contains(" RX ") })
                 assertEquals(!manual, events.any { it.startsWith("OBD_FAP ") && it.contains("C4_FAP_REPLY") })
                 assertTrue(events.any { it.startsWith("OBD_FAP_RESULT result=Provisional") })
+                val snapshot = events.single { it.startsWith("OBD_FAP_SNAPSHOT ") }
+                assertTrue(snapshot.contains("source=attempt"))
+                assertTrue(snapshot.contains("readingSource=attempt"))
                 assertEquals(manual, "03\r" in port.sent)
                 assertTrue(events.none { "P1435" in it || "TX_ATTEMPT 03" in it })
             }
             assertTrue(trace.snapshot().contains("TX_ATTEMPT 21CB8001"))
+        } finally {
+            unmockkObject(ObdDiagnosticRecording)
+        }
+    }
+
+    @Test fun recorderGetsEachAcceptedAttemptWithTheFapAndEolysSources() {
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val fap = C4FapState(MutableStateFlow("ELM"), power, elapsedMs = { 0L }) { "ELM" }
+        val reading = C4FapReading(false, 108, 674, 1.186, 0, 96, 7_160,
+            format = C4FapFormat.BR2_C0_FF_PROVISIONAL, additive = C4FapAdditive(914, 1020, false))
+        val trace = ObdTrace().apply { setEolys(C4EolysReport("9685749780", 89, ObdDtcStatus.OK)) }
+        val first = mutableListOf<String>()
+        val second = mutableListOf<String>()
+        var recording: String? = "first"
+        mockkObject(ObdDiagnosticRecording)
+        try {
+            every { ObdDiagnosticRecording.acceptingSessionId } answers { recording }
+            every { ObdDiagnosticRecording.log("first", any(), useReservedCapacity = true) } answers { first += secondArg<String>() }
+            every { ObdDiagnosticRecording.log("second", any(), useReservedCapacity = true) } answers { second += secondArg<String>() }
+            assertTrue(fap.publish("ELM", 1, C4FapResult.Transient, automatic = true))
+            assertTrue(fap.publish("ELM", 1, C4FapResult.TimedOut, automatic = true))
+            recording = null
+            assertTrue(fap.publish("ELM", 1, C4FapResult.Unavailable))
+            recording = "second"
+            assertTrue(fap.publish("ELM", 1, C4FapResult.Success(reading), trace = trace))
+            assertTrue(fap.publish("ELM", 1, C4FapResult.TimedOut, automatic = true))
+            assertFalse(fap.publish("ELM", 0, C4FapResult.Success(reading)))
+            assertFalse(fap.publish("OTHER", 1, C4FapResult.Success(reading)))
+
+            assertEquals(2, first.size)
+            assertTrue(first[0].startsWith("OBD_FAP_SNAPSHOT result=Transient "))
+            assertTrue(first[1].startsWith("OBD_FAP_SNAPSHOT result=TimedOut "))
+            assertTrue(first.all { it.contains("readingSource=none readingAgeMs=--") })
+            assertEquals(2, second.size)
+            val (fresh, retained) = second
+            assertTrue(fresh.startsWith("OBD_FAP_SNAPSHOT result=Provisional "))
+            assertTrue(retained.startsWith("OBD_FAP_SNAPSHOT result=TimedOut "))
+            assertTrue(fresh.contains("readingSource=attempt"))
+            assertTrue(retained.contains("readingSource=cache"))
+            assertTrue(fresh.contains("eolysSource=attempt"))
+            assertTrue(retained.contains("eolysSource=cache"))
+            for (event in second) {
+                assertTrue(event.contains("additiveRemainingMl=914 additiveCapacityMl=1020 additiveMinimumReached=false"))
+                assertTrue(event.contains("eolysStatus=OK eolysPercent=89"))
+                assertFalse(event.contains("9685749780"))
+            }
         } finally {
             unmockkObject(ObdDiagnosticRecording)
         }
