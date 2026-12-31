@@ -46,17 +46,13 @@ class HomeCruisePanelController(
                     isPlaying = state.reproduciendo
                 )
             ) {
-                musicManager.togglePlayPause()
+                if (state.esRadio) musicManager.resumeRadioIfPaused() else musicManager.togglePlayPause()
             }
         }
         binding.btnPrevCruise.setOnClickListener { musicManager.anterior() }
         binding.btnNextCruise.setOnClickListener { musicManager.siguiente() }
         binding.btnShuffleCruise.setOnClickListener { musicManager.toggleShuffle() }
         binding.btnRepeatCruise.setOnClickListener { musicManager.cicloRepeat() }
-        
-        // Activar efecto marquesina (scroll horizontal) para textos largos
-        binding.txtTitleCruise.isSelected = true
-        binding.txtArtistCruise.isSelected = true
     }
 
     fun unbind() {
@@ -68,8 +64,6 @@ class HomeCruisePanelController(
         binding.btnNextCruise.setOnClickListener(null)
         binding.btnShuffleCruise.setOnClickListener(null)
         binding.btnRepeatCruise.setOnClickListener(null)
-        binding.txtTitleCruise.isSelected = false
-        binding.txtArtistCruise.isSelected = false
     }
 
     /** Título/artista desde el mismo MusicUiState que el widget card. */
@@ -83,7 +77,7 @@ class HomeCruisePanelController(
     /**
      * Shuffle/repeat desde el MusicState crudo (MusicUiState no los expone). Mismo criterio
      * que el widget card: solo si NO es radio y la app los soporta (Spotify sí)
-     * → toda la columna aparece; si no, se oculta.
+     * → aparece el grupo; si no, se oculta.
      */
     fun onMusicState(state: MusicManager.MusicState) {
         val esRadio = state.esRadio
@@ -101,10 +95,24 @@ class HomeCruisePanelController(
             if (mostrarShuffle || mostrarRepeat) View.VISIBLE else View.GONE
 
         binding.btnShuffleCruise.visibility = if (mostrarShuffle) View.VISIBLE else View.GONE
+        binding.btnShuffleCruise.isSelected = state.shuffleOn
+        binding.btnShuffleCruise.contentDescription = binding.root.context.getString(
+            if (state.shuffleOn) R.string.music_shuffle_on else R.string.music_shuffle_off
+        )
         binding.btnShuffleCruise.imageTintList =
             ColorStateList.valueOf(if (state.shuffleOn) ACCENT else DIM)
 
         binding.btnRepeatCruise.visibility = if (mostrarRepeat) View.VISIBLE else View.GONE
+        binding.btnRepeatCruise.isSelected = state.repeatMode == PlaybackStateCompat.REPEAT_MODE_ONE ||
+            state.repeatMode == PlaybackStateCompat.REPEAT_MODE_ALL ||
+            state.repeatMode == PlaybackStateCompat.REPEAT_MODE_GROUP
+        binding.btnRepeatCruise.contentDescription = binding.root.context.getString(
+            when (state.repeatMode) {
+                PlaybackStateCompat.REPEAT_MODE_ONE -> R.string.music_repeat_one
+                PlaybackStateCompat.REPEAT_MODE_ALL, PlaybackStateCompat.REPEAT_MODE_GROUP -> R.string.music_repeat_all
+                else -> R.string.music_repeat_off
+            }
+        )
         when (state.repeatMode) {
             PlaybackStateCompat.REPEAT_MODE_ONE -> {
                 binding.btnRepeatCruise.setImageResource(R.drawable.ic_repeat_one)

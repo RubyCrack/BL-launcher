@@ -223,7 +223,7 @@ class HomeAutoLaunchPowerTest {
         init {
             for ((name, value) in listOf(
                 "launchJob" to launch,
-                "launchDelayPending" to countdown,
+                "focusLossCancelsLaunch" to countdown,
                 "returnJob" to returnJob,
                 "selectionTarget" to AutoLaunchTarget("player", 1),
                 "overlayReturnController" to overlay
@@ -244,6 +244,16 @@ class HomeAutoLaunchPowerTest {
             activityFixture.destroy()
             launch.cancel()
             returnJob.cancel()
+            @Suppress("UNCHECKED_CAST")
+            val executed = HomeAutoLaunchController::class.java
+                .getDeclaredField("autoLaunchExecutedProfiles")
+                .apply { isAccessible = true }
+                .get(null) as MutableSet<String>
+            executed.clear()
+            HomeAutoLaunchController::class.java
+                .getDeclaredField("autoLaunchPowerRevision")
+                .apply { isAccessible = true }
+                .set(null, null)
             Dispatchers.resetMain()
         }
     }

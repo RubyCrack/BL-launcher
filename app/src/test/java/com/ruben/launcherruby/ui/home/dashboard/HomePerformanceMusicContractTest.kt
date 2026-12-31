@@ -33,8 +33,12 @@ class HomePerformanceMusicContractTest {
     fun extraCruiseControlsMeetTheMinimumTouchTarget() {
         listOf("btnShuffleCruise", "btnRepeatCruise").forEach { id ->
             val tag = openingTag(id)
-            assertTrue(tag.contains("""android:layout_width="48dp""""))
-            assertTrue(tag.contains("""android:layout_height="48dp""""))
+            val width = Regex("""android:layout_width="(\d+)dp"""")
+                .find(tag)?.groupValues?.get(1)?.toInt()
+            val height = Regex("""android:layout_height="(\d+)dp"""")
+                .find(tag)?.groupValues?.get(1)?.toInt()
+            assertTrue("$id width was $width dp", width != null && width >= 48)
+            assertTrue("$id height was $height dp", height != null && height >= 48)
         }
     }
 

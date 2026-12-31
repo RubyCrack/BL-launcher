@@ -7,6 +7,7 @@ import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
+import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
@@ -244,7 +245,7 @@ internal class AndroidHomeThemeMotionPort(
             presentation.animatedMode,
             presentation.backgroundStyle
         ))
-        views.musicAnimatedBackground?.setMaxColorChannel(76)
+        views.musicAnimatedBackground?.setMaxColorChannel(MusicPanelContrastPolicy.MAX_SURFACE_CHANNEL)
         views.animatedBackground
             ?.takeIf { it !== views.musicAnimatedBackground }
             ?.setStaticPresentation(true)
@@ -257,7 +258,10 @@ internal class AndroidHomeThemeMotionPort(
         views.musicAnimatedBackground
             ?.takeIf { it !== views.animatedBackground }
             ?.let { ThemeManager.applyTheme(theme, it) }
-        views.phoneAnimatedBackground?.let { ThemeManager.applyTheme(theme, it) }
+        views.phoneAnimatedBackground?.let {
+            it.setMaxColorChannel(MusicPanelContrastPolicy.MAX_SURFACE_CHANNEL)
+            ThemeManager.applyTheme(theme, it)
+        }
         val colors = ThemeManager.getThemeColors(theme)
         classicDashboard()?.let { dashboard ->
             dashboard.applyThemeColors(colors.primary, colors.secondary, colors.accent)

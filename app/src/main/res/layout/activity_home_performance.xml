@@ -150,7 +150,7 @@
             app:strokeWidth="0dp"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
+            app:layout_constraintBottom_toTopOf="@id/btnNextCruise">
             <ImageView
                 android:id="@+id/albumArtCruise"
                 android:layout_width="match_parent"
@@ -168,38 +168,36 @@
             app:tint="#FFFFFF"
             android:contentDescription="@string/music_next"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardAlbumCruise"
             app:layout_constraintBottom_toBottomOf="parent" />
         <ImageButton
             android:id="@+id/btnPrevCruise"
             android:layout_width="58dp"
             android:layout_height="58dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="4dp"
             android:background="@android:color/transparent"
             android:src="@android:drawable/ic_media_previous"
             app:tint="#FFFFFF"
             android:contentDescription="@string/music_previous"
             app:layout_constraintEnd_toStartOf="@id/btnNextCruise"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent" />
-        <!-- Shuffle (arriba) + repeat (abajo), apilados. Solo visibles si la app los
-             soporta (Spotify sí); el controller los muestra/oculta y tinta. -->
+            app:layout_constraintTop_toTopOf="@id/btnNextCruise"
+            app:layout_constraintBottom_toBottomOf="@id/btnNextCruise" />
+        <!-- Modos de reproducción junto al transporte, debajo de los metadatos. -->
         <LinearLayout
             android:id="@+id/musicExtraControlsCruise"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:orientation="horizontal"
             android:gravity="center"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="4dp"
             android:visibility="gone"
             app:layout_constraintEnd_toStartOf="@id/btnPrevCruise"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
+            app:layout_constraintTop_toTopOf="@id/btnNextCruise"
+            app:layout_constraintBottom_toBottomOf="@id/btnNextCruise">
             <ImageButton
                 android:id="@+id/btnShuffleCruise"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_marginBottom="10dp"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
                 android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:background="@android:color/transparent"
@@ -208,8 +206,8 @@
                 android:contentDescription="@string/music_shuffle" />
             <ImageButton
                 android:id="@+id/btnRepeatCruise"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
                 android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:background="@android:color/transparent"
@@ -221,19 +219,17 @@
             android:id="@+id/txtTitleCruise"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="22dp"
+            android:layout_marginStart="10dp"
             android:layout_marginEnd="10dp"
             android:singleLine="true"
-            android:ellipsize="marquee"
-            android:marqueeRepeatLimit="marquee_forever"
-            android:scrollHorizontally="true"
+            android:ellipsize="end"
             android:text="--"
             android:textColor="#FFFFFFFF"
             android:textSize="23sp"
             android:textStyle="bold"
             android:includeFontPadding="false"
             app:layout_constraintStart_toEndOf="@id/cardAlbumCruise"
-            app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
+            app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/txtArtistCruise"
             app:layout_constraintVertical_chainStyle="packed" />
@@ -241,21 +237,19 @@
             android:id="@+id/txtArtistCruise"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="22dp"
+            android:layout_marginStart="10dp"
             android:layout_marginEnd="10dp"
             android:layout_marginTop="5dp"
             android:singleLine="true"
-            android:ellipsize="marquee"
-            android:marqueeRepeatLimit="marquee_forever"
-            android:scrollHorizontally="true"
+            android:ellipsize="end"
             android:text=""
             android:textColor="#DDFFFFFF"
             android:textSize="16sp"
             android:includeFontPadding="false"
             app:layout_constraintStart_toEndOf="@id/cardAlbumCruise"
-            app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
+            app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toBottomOf="@id/txtTitleCruise"
-            app:layout_constraintBottom_toBottomOf="parent" />
+            app:layout_constraintBottom_toTopOf="@id/btnNextCruise" />
     </androidx.constraintlayout.widget.ConstraintLayout>
     <!--
         Tiempo (cruise panel P2). Misma fuente que el widget del dashboard card

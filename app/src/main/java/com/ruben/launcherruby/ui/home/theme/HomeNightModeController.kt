@@ -34,7 +34,10 @@ class HomeNightModeController(
     private var lastLocation: Location? = null
 
     fun setMode(mode: String) {
-        this.mode = mode
+        this.mode = when (mode) {
+            "on", "off", "gps" -> mode
+            else -> "auto"
+        }
     }
 
     fun apply() {

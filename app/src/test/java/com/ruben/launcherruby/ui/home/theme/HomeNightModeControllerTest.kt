@@ -57,18 +57,22 @@ class HomeNightModeControllerTest {
     }
 
     @Test
-    fun automaticAndUnknownModesUseScheduleWithoutCalculatingSolarNight() {
-        for (mode in listOf("auto", "unknown")) {
+    fun automaticAndUnknownModesFollowScheduleOnClockTicksWithoutCalculatingSolarNight() {
+        for (mode in listOf("auto", "unknown", "")) {
             mapNightStates.clear()
             val controller = controller(solarNight = { error("Schedule must not calculate solar night") })
             controller.onLocation(Location("known-position"))
             controller.setMode(mode)
-            currentHour = 23
-            controller.apply()
             currentHour = 12
             controller.apply()
+            currentHour = 23
+            controller.applyIfAutomatic()
+            controller.applyIfAutomatic()
+            currentHour = 12
+            controller.applyIfAutomatic()
+            controller.applyIfAutomatic()
 
-            assertEquals(mode, listOf(true, false), mapNightStates)
+            assertEquals(mode, listOf(false, true, false), mapNightStates)
         }
     }
 

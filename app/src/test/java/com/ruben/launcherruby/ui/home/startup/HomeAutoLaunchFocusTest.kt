@@ -24,14 +24,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeAutoLaunchFocusTest {
-    @Test fun modalFocusLossCancelsOnlyTheInitialCountdown() = runTest {
+    @Test fun modalFocusLossCancelsInitialCountdown() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val (controller, countdown, cleanup) = controller(waiting = true)
         try {
             controller.onStartupFocusChanged(false)
             assertTrue(countdown.isCancelled)
             assertNull(field(controller, "launchJob"))
-            assertEquals(false, field(controller, "launchDelayPending"))
+            assertEquals(false, field(controller, "focusLossCancelsLaunch"))
         } finally {
             cleanup()
             Dispatchers.resetMain()
@@ -64,7 +64,7 @@ class HomeAutoLaunchFocusTest {
             powerState = MutableStateFlow(McuState())
         )
         val job = Job()
-        for ((name, value) in listOf("launchJob" to job, "launchDelayPending" to waiting)) {
+        for ((name, value) in listOf("launchJob" to job, "focusLossCancelsLaunch" to waiting)) {
             controller.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(controller, value)
         }
         return Triple(controller, job) {

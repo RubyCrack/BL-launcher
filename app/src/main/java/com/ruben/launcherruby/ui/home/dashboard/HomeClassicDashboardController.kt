@@ -661,7 +661,8 @@ class HomeClassicDashboardController(
         views.phoneWidget = phone.root
         views.phoneAnimatedBackground = phone.phoneAnimatedBackground
         views.imgPhoneIcon = phone.imgPhoneIcon
-        lastThemeColors?.third?.let { phone.txtPhoneStatus.setTextColor(it) }
+        val accent = lastThemeColors?.third ?: phone.txtPhoneStatus.currentTextColor
+        phone.txtPhoneStatus.setTextColor(MusicPanelContrastPolicy.safeForeground(accent))
         views.txtPhoneStatus = phone.txtPhoneStatus
         views.txtPhonePrimary = phone.txtPhonePrimary
         views.txtPhoneSecondary = phone.txtPhoneSecondary
@@ -686,13 +687,14 @@ class HomeClassicDashboardController(
             accent,
             androidx.core.content.ContextCompat.getColor(binding.root.context, R.color.classic_track_inactive)
         )
-        val musicTint = ColorStateList.valueOf(MusicPanelContrastPolicy.safeForeground(accent))
+        val panelForeground = MusicPanelContrastPolicy.safeForeground(accent)
+        val musicTint = ColorStateList.valueOf(panelForeground)
         binding.btnSelectorMusica.imageTintList = musicTint
         binding.btnPlayPause.imageTintList = musicTint
         binding.classicVolumeCard.btnVolumeDown.imageTintList = tint
         binding.classicVolumeCard.btnVolumeUp.imageTintList = tint
         weather.txtWeatherCity.setTextColor(accent)
-        views.txtPhoneStatus?.setTextColor(accent)
+        views.txtPhoneStatus?.setTextColor(panelForeground)
         lastThemeColors = colors
     }
 

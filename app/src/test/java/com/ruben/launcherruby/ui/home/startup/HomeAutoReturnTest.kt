@@ -49,6 +49,43 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class HomeAutoReturnTest {
+    @Test fun modalFocusLossDuringPlaybackConfirmationRestartsTheStartupDelay() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.io } returns dispatcher
+        try {
+            Fixture { true }.use { fixture ->
+                fixture.resumeInBackground = true
+                fixture.scheduleStartupReturn()
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                assertEquals(1, fixture.backgroundResumeAttempts)
+                assertEquals(0, fixture.playerLaunches)
+
+                fixture.setStartupFocus(false)
+                fixture.setStartupFocus(true)
+                testScheduler.advanceTimeBy(3_000L)
+                testScheduler.runCurrent()
+                assertEquals(0, fixture.playerLaunches)
+
+                fixture.setStartupFocus(false)
+                fixture.setStartupFocus(true)
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                assertEquals(2, fixture.backgroundResumeAttempts)
+                assertEquals(0, fixture.playerLaunches)
+
+                testScheduler.advanceTimeBy(3_000L)
+                testScheduler.runCurrent()
+                assertEquals(1, fixture.playerLaunches)
+            }
+        } finally {
+            unmockkObject(DispatcherProvider)
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun timerOnlyReturnsWhenTheOriginalAppIsConfirmed() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -350,7 +387,13 @@ class HomeAutoReturnTest {
     private class Fixture(foreground: () -> Boolean?) : AutoCloseable {
         private var overlay: ResultReceiver? = null
         private var homeForeground = false
+        private var startupFocus = true
         var inSettings = false
+        var resumeInBackground = false
+        var backgroundResumeAttempts = 0
+            private set
+        var playerLaunches = 0
+            private set
         private val player = ComponentName("test.player", "test.player.MainActivity")
         private val launchablePackages by lazy {
             mockk<PackageManager> {
@@ -372,6 +415,7 @@ class HomeAutoReturnTest {
 
             override fun startActivity(intent: Intent) {
                 if (intent.component == player) {
+                    playerLaunches++
                     homeForeground = false
                     return
                 }
@@ -403,9 +447,16 @@ class HomeAutoReturnTest {
 
         private val controller = HomeAutoLaunchController(context, prefs, owner.lifecycleScope,
             isActivityUnavailable = { false }, isPackagePlaybackActive = { false },
+            tryResumeInBackground = { backgroundResumeAttempts++; resumeInBackground },
             isUserBusyInSettings = { inSettings },
             isLauncherForeground = { homeForeground }, stayedInApp = { _, _ -> foreground() },
+            isStartupUiReady = { startupFocus },
             powerState = MutableStateFlow(McuState()))
+
+        fun setStartupFocus(hasFocus: Boolean) {
+            startupFocus = hasFocus
+            controller.onStartupFocusChanged(hasFocus)
+        }
 
         fun scheduleStartupReturn() {
             prefs.putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, true)

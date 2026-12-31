@@ -17,6 +17,7 @@ class HomeLifecycleContractTest {
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("pauseHomePresentation:"),
+            JavapBytecode.invocation("HomePhoneCardController.stop:"),
             JavapBytecode.invocation("HomeStagedStartupController.onStopped:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.unregisterTelemetry:"),
             JavapBytecode.invocation("MapManager.detener:"),
@@ -42,7 +43,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeRadioWaveController.detener:"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
-            JavapBytecode.invocation("HomePhoneCardController.stop:"),
+            JavapBytecode.invocation("HomePhoneCardController.onPause:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:")
         )
     }

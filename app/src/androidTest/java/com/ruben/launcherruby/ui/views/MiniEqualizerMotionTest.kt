@@ -13,11 +13,14 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
 import java.io.File
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.View
 import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.testing.MotionTestActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -93,6 +96,39 @@ class MiniEqualizerMotionTest {
             parent.visibility = View.VISIBLE
         }
         assertStatic()
+    }
+
+    @Test fun vinylPulsesRespectIndependentViewAndAncestorVisibility() = instrumentation.runOnMainSync {
+        view.setAnimationBudget(50L, followVinyl = true)
+        assertVinylPulseChangesDrawing(true)
+        for (target in listOf(view, parent)) {
+            for (hidden in listOf(View.GONE, View.INVISIBLE)) {
+                target.visibility = hidden
+                assertVinylPulseChangesDrawing(false)
+                target.visibility = View.VISIBLE
+                assertVinylPulseChangesDrawing(true)
+            }
+        }
+        parent.removeView(view)
+        assertVinylPulseChangesDrawing(false)
+        parent.addView(view, FrameLayout.LayoutParams(120, 80))
+        assertVinylPulseChangesDrawing(true)
+    }
+
+    @Test fun vinylPulsesStopWhenWindowIsCoveredAndResumeWhenUncovered() {
+        instrumentation.runOnMainSync { view.setAnimationBudget(50L, followVinyl = true) }
+        val coveringActivity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, MotionTestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        )
+        try {
+            awaitWindowVisibility(visible = false)
+            instrumentation.runOnMainSync { assertVinylPulseChangesDrawing(false) }
+        } finally {
+            instrumentation.runOnMainSync { coveringActivity.finish() }
+        }
+        awaitWindowVisibility(visible = true)
+        instrumentation.runOnMainSync { assertVinylPulseChangesDrawing(true) }
     }
 
     @Test fun staticPlaybackAndPauseDifferWithoutChangingButtonAction() {
@@ -235,6 +271,35 @@ class MiniEqualizerMotionTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
         bitmap.recycle()
+    }
+
+    private fun assertVinylPulseChangesDrawing(expected: Boolean) {
+        fun capture() = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            .also { view.draw(Canvas(it)) }
+
+        val before = capture()
+        repeat(8) { view.advanceWithVinyl() }
+        val after = capture()
+        val changed = !before.sameAs(after)
+        before.recycle()
+        after.recycle()
+        assertEquals("Visible vinyl pulses must animate the equalizer", expected, changed)
+    }
+
+    private fun awaitWindowVisibility(visible: Boolean) {
+        val reached = CountDownLatch(1)
+        val check = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if ((view.windowVisibility == View.VISIBLE) == visible) reached.countDown()
+                else Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(check) }
+        try {
+            assertTrue("Window did not reach visible=$visible", reached.await(5, TimeUnit.SECONDS))
+        } finally {
+            instrumentation.runOnMainSync { Choreographer.getInstance().removeFrameCallback(check) }
+        }
     }
 
     private fun assertStatic() {

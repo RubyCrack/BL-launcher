@@ -480,7 +480,7 @@ class HomeActivity : AppCompatActivity() {
                     startupTasks.resume.markProfileRefreshPending()
                     // A storage commit may finish after onPause. Let the next resume consume it.
                     if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        restoreForegroundPresentation()
+        restoreForegroundPresentation()
                     }
                 }
             )
@@ -817,11 +817,8 @@ class HomeActivity : AppCompatActivity() {
             mediaCoordinator.vinylController.onPause()
             dashboardCoordinator.themeMotionController.onPause()
         }
-        if (keepVisibleCardMusic) {
-            dashboardCoordinator.phoneCardController.onPause()
-        } else {
-            dashboardCoordinator.phoneCardController.stop()
-        }
+        // Home can still display call updates while paused in split screen.
+        dashboardCoordinator.phoneCardController.onPause()
         dashboardCoordinator.activeDashboard?.pause()
         if (!keepVisibleCardMusic) mediaCoordinator.albumArtController.onPause()
     }
@@ -835,6 +832,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
         pauseHomePresentation(keepVisibleCardMusic = false)
+        dashboardCoordinator.phoneCardController.stop()
         mediaCoordinator.stopAnimatorScaleObserver()
         dashboardCoordinator.freeformController.cancelPendingRestore()
         dashboardCoordinator.clearFreeformTapExclusion()

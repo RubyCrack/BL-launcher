@@ -26,6 +26,7 @@ import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
@@ -80,10 +81,10 @@ class HomeAutoLaunchController(
     }
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var destroyed = false
-    private var launchJob: kotlinx.coroutines.Job? = null
+    private var launchJob: Job? = null
     val isStartupLaunchPending: Boolean get() = launchJob?.isActive == true
-    private var launchDelayPending = false
-    private var returnJob: kotlinx.coroutines.Job? = null
+    private var focusLossCancelsLaunch = false
+    private var returnJob: Job? = null
     private var selectionTarget: AutoLaunchTarget? = null
     private var returnPlan: Plan? = null
     private var activeOverlayListener: ((AutoResumeOverlayReturnController.Event) -> Unit)? = null
@@ -141,11 +142,8 @@ class HomeAutoLaunchController(
         if (destroyed) return
         if (hasFocus) {
             schedulePostStartup()
-        } else if (launchDelayPending) {
-            // The first app also loses Home focus; only retire the initial countdown.
-            launchDelayPending = false
-            launchJob?.cancel()
-            launchJob = null
+        } else if (focusLossCancelsLaunch) {
+            cancelStartupLaunch()
         }
     }
 
@@ -164,10 +162,9 @@ class HomeAutoLaunchController(
         val activeProfile = profilePrefs.activeProfile
         if (hasExecutedInRevision(activeProfile, observedPowerState.powerRevision) || yaLanzadoEnEsteArranque()) return
         if (launchJob?.isActive == true || !autoLaunchEnabled()) return
-        launchDelayPending = true
-        launchJob = lifecycleScope.launch {
+        focusLossCancelsLaunch = true
+        val job = lifecycleScope.launch {
             delay(AUTO_LAUNCH_INITIAL_DELAY_MS)
-            launchDelayPending = false
             if (!hostAvailable() || !isLauncherForeground() || !isStartupUiReady() || !autoLaunchEnabled() ||
                 profilePrefs.activeProfile != activeProfile) return@launch
             val plan = readPlan()
@@ -187,8 +184,12 @@ class HomeAutoLaunchController(
                 tryResumeInBackground = tryResumeInBackground,
                 isPlaybackActive = isPackagePlaybackActive,
                 openPackage = { pkg ->
+                    val wasCancellable = focusLossCancelsLaunch
+                    // The launched app takes Home's focus as part of opening.
+                    focusLossCancelsLaunch = false
                     JancarAppCatalog.launch(appContext, pkg, Intent.FLAG_ACTIVITY_NEW_TASK).also { launched ->
                         if (launched) onPackageLaunched(pkg)
+                        else if (launchJob === coroutineContext[Job]) focusLossCancelsLaunch = wasCancellable
                     }
                 },
                 elapsedMs = SystemClock::elapsedRealtime
@@ -201,17 +202,26 @@ class HomeAutoLaunchController(
                 scheduleReturnAfterAutoResume(target.packageName)
             }
         }
-        launchJob?.invokeOnCompletion { onStartupLaunchSettled() }
+        launchJob = job
+        job.invokeOnCompletion {
+            if (launchJob === job) focusLossCancelsLaunch = false
+            onStartupLaunchSettled()
+        }
     }
 
     /** Home returning invalidates the whole sequence, including delayed music confirmation. */
     fun onHomeResumed() {
-        launchDelayPending = false
-        launchJob?.cancel()
-        launchJob = null
+        cancelStartupLaunch()
         selectionTarget = null
         returnPlan = null
         cancelPendingReturn()
+    }
+
+    private fun cancelStartupLaunch() {
+        val pendingLaunch = launchJob
+        launchJob = null
+        focusLossCancelsLaunch = false
+        pendingLaunch?.cancel()
     }
 
     /** Called for user app choices before opening them; startup launches use their own sequence. */
