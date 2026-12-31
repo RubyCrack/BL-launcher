@@ -79,7 +79,7 @@ internal class HomeSpotifyLibraryController(
         if(destroyed || !isSpotify(source)) return
         val profile=profileId(); val packageName=source
         guard.runWhenStationary {
-            if(destroyed || source!=packageName || profile!=profileId() ||
+            if(destroyed || source!=packageName || profile!=profileId() || views.btnSpotifyPlaylists?.isShown != true ||
                 !(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
                     (allowVisibleCard() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)))) return@runWhenStationary
             open(profile)

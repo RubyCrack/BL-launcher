@@ -22,6 +22,9 @@ class CardMusicPanelLayout @JvmOverloads constructor(
     private lateinit var appIcon: View
     private lateinit var playlists: View
     private lateinit var selector: View
+    private lateinit var ring: View
+    private lateinit var modes: List<View>
+    private lateinit var seek: View
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -35,13 +38,26 @@ class CardMusicPanelLayout @JvmOverloads constructor(
         controls=findViewById(R.id.controlsLayout)
         appIcon=findViewById(R.id.imgAppActual); playlists=findViewById(R.id.btnSpotifyPlaylists)
         selector=findViewById(R.id.btnSelectorMusica)
+        ring = findViewById(R.id.musicProgressRing)
+        modes = listOf(findViewById(R.id.btnShuffle), findViewById(R.id.btnRepeat))
+        seek = findViewById(R.id.progressContainer)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if (::play.isInitialized) {
-            val target=dp(if(MeasureSpec.getSize(widthMeasureSpec)-paddingLeft-paddingRight<dp(264)) 48 else 64)
-            resize(play,target,true)
-            resize(controls,if(play.visibility==GONE) dp(64) else maxOf(dp(56),target),false)
+            val width = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            val target = dp(if (width < dp(264)) 56 else 64)
+            resize(play, target, true)
+            resize(controls, if (ring.visibility == VISIBLE) target + dp(24) else maxOf(dp(64), target), false)
+            val contentParams = content.layoutParams as LayoutParams
+            val hasModes = modes.any { it.visibility == VISIBLE }
+            val modesBesideSeek = hasModes && seek.visibility == VISIBLE
+            positionModeButtons(modesBesideSeek)
+            val headerHeight = dp(if (hasModes && !modesBesideSeek) 56 else 4)
+            if (contentParams.topMargin != headerHeight) {
+                contentParams.topMargin = headerHeight
+                content.layoutParams = contentParams
+            }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (!::content.isInitialized || content.measuredHeight <= 0) return
@@ -63,7 +79,7 @@ class CardMusicPanelLayout @JvmOverloads constructor(
         if (nextSlot.visibility != visibility) { nextSlot.visibility = visibility; changed = true }
         val coverSpace = (remaining - title.lineHeight * lines - (if (showArtist) base else 0) - gap).coerceAtLeast(1)
         // Share the header row while keeping artwork outside the real action hit targets.
-        val leftActions=appIcon.measuredWidth+if(playlists.visibility==VISIBLE) playlists.measuredWidth+dp(8) else 0
+        val leftActions = maxOf(appIcon.measuredWidth, playlists.measuredWidth.takeIf { playlists.visibility == VISIBLE } ?: 0)
         val coverWidth=(content.measuredWidth-2*(maxOf(leftActions,selector.measuredWidth)+dp(8))).coerceAtLeast(1)
         val coverSize = minOf(coverWidth, coverSpace)
         if (album.layoutParams.width != coverSize || album.layoutParams.height != coverSize) {
@@ -76,6 +92,31 @@ class CardMusicPanelLayout @JvmOverloads constructor(
             title.forceLayout(); artist.forceLayout(); (title.parent as View).forceLayout()
             content.requestLayout()
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+
+    private fun positionModeButtons(besideSeek: Boolean) {
+        val seekParams = seek.layoutParams as LayoutParams
+        val seekMargin = dp(if (besideSeek) 62 else 6)
+        if (seekParams.marginStart != seekMargin) {
+            seekParams.marginStart = seekMargin
+            seekParams.marginEnd = seekMargin
+            seek.layoutParams = seekParams
+        }
+        modes.forEachIndexed { index, button ->
+            val params = button.layoutParams as LayoutParams
+            val top = if (besideSeek) R.id.progressContainer else LayoutParams.PARENT_ID
+            if (params.topToTop == top) return@forEachIndexed
+            params.topToTop = top
+            if (index == 0) {
+                params.startToStart = if (besideSeek) LayoutParams.PARENT_ID else LayoutParams.UNSET
+                params.startToEnd = if (besideSeek) LayoutParams.UNSET else R.id.btnSpotifyPlaylists
+                params.endToStart = if (besideSeek) LayoutParams.UNSET else R.id.btnRepeat
+            } else {
+                params.endToEnd = if (besideSeek) LayoutParams.PARENT_ID else LayoutParams.UNSET
+                params.endToStart = if (besideSeek) LayoutParams.UNSET else R.id.btnSelectorMusica
+            }
+            button.layoutParams = params
         }
     }
 

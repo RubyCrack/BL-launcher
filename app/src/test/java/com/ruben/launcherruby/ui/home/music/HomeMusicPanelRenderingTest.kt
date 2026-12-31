@@ -27,6 +27,166 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28], application = Application::class, qualifiers = "w1024dp-h600dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeMusicPanelRenderingTest {
+    @Test fun dashboardControlsFitBothHeadUnitSizes() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        for ((width, height) in listOf(800 to 480, 1024 to 600)) {
+            for (layout in listOf(R.layout.activity_home, R.layout.activity_home_card, R.layout.activity_home_performance)) {
+                for (style in listOf("line", "block", "ring")) {
+                    val root = LayoutInflater.from(context).inflate(layout, null) as android.view.ViewGroup
+                    fun find(id: Int): View = root.findViewById(id)
+                    fun bounds(view: View) = android.graphics.Rect(0, 0, view.width, view.height).also {
+                        root.offsetDescendantRectToMyCoords(view, it)
+                    }
+                    val performance = layout == R.layout.activity_home_performance
+                    val ids = if (performance) listOf(R.id.btnPrevCruise, R.id.btnNextCruise, R.id.btnShuffleCruise, R.id.btnRepeatCruise)
+                        else listOf(R.id.btnPrev, R.id.btnPlayPause, R.id.btnNext, R.id.btnShuffle, R.id.btnRepeat, R.id.btnSelectorMusica, R.id.btnSpotifyPlaylists)
+                    val title = find(if (performance) R.id.txtTitleCruise else R.id.txtSongName) as TextView
+                    title.text = "Una canción muy larga de un álbum con un título largo"
+                    val artist = find(if (performance) R.id.txtArtistCruise else R.id.txtArtistAndAlbum) as TextView
+                    artist.text = "Nombre del artista y el álbum"
+                    ids.forEach { find(it).visibility = View.VISIBLE }
+                    if (performance) {
+                        listOf(R.id.safeRouteViewPerformance, R.id.cruiseMusicStripPerf, R.id.musicExtraControlsCruise)
+                            .forEach { find(it).visibility = View.VISIBLE }
+                    } else {
+                        val ui = HomeMusicUiController()
+                        ui.bindViews(HomeMusicUiController.MusicViews(
+                            root.findViewById(R.id.musicProgress), root.findViewById(R.id.musicProgressBlock),
+                            root.findViewById(R.id.musicProgressRing), find(R.id.progressContainer), find(R.id.cardAlbum),
+                            root.findViewById(R.id.txtTimeCurrent), root.findViewById(R.id.txtTimeTotal),
+                            root.findViewById(R.id.btnPlayPause), find(R.id.controlsLayout),
+                            root.findViewById(R.id.btnPrev), root.findViewById(R.id.btnNext), find(R.id.btnSelectorMusica)
+                        ), layout == R.layout.activity_home_card)
+                        ui.updateControls(false, false, true, style, 257_000L, true, false)
+                        find(R.id.musicProgressTouch).visibility = if (style == "ring") View.GONE else View.VISIBLE
+                    }
+                    root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                    root.layout(0, 0, width, height)
+                    val label = "$width/$layout/$style"
+                    assertTrue("$label title ${title.width}", title.width >= if (performance) 160 else 70)
+                    if (performance) {
+                        assertEquals(android.text.TextUtils.TruncateAt.END, title.ellipsize)
+                        assertTrue("$label metadata overlaps transport", bounds(artist).bottom <= bounds(find(R.id.btnPrevCruise)).top)
+                    } else if (layout == R.layout.activity_home_card) {
+                        val content = bounds(find(R.id.cardMusicContent))
+                        assertTrue("$label title ${bounds(title)} outside $content", content.contains(bounds(title)))
+                        val album = find(R.id.cardAlbum)
+                        assertTrue("$label album ${album.width}×${album.height}", album.width >= 24 && album.height >= 24)
+                    }
+                    ids.forEachIndexed { index, id ->
+                        val button = find(id)
+                        assertTrue("$label button $id ${button.width}×${button.height}", button.width >= 56 && button.height >= 56)
+                        ids.drop(index + 1).forEach { other ->
+                            assertFalse("$label $id overlaps $other", android.graphics.Rect.intersects(bounds(button), bounds(find(other))))
+                        }
+                    }
+                    if (!performance && style != "ring") {
+                        val seek = find(R.id.musicProgressTouch)
+                        assertTrue("$label seek height ${seek.height}", seek.height >= 56)
+                        (ids + R.id.txtSongName).forEach { id ->
+                            assertFalse("$label seek ${bounds(seek)} overlaps ${root.resources.getResourceEntryName(id)} ${bounds(find(id))}", android.graphics.Rect.intersects(bounds(seek), bounds(find(id))))
+                        }
+                    }
+                    if (!performance && style == "ring") {
+                        val track = bounds(find(R.id.musicProgressRing))
+                        val play = bounds(find(R.id.btnPlayPause))
+                        assertTrue("$label ring $track play $play", play.top - track.top >= 10 && track.bottom - play.bottom >= 10)
+                        val controls = find(R.id.controlsLayout) as android.view.ViewGroup
+                        val ring = find(R.id.musicProgressRing) as com.ruben.launcherruby.ui.views.PillProgressView
+                        var seekTaps = 0
+                        var playTaps = 0
+                        ring.setOnTouchListener { _, event ->
+                            if (ring.isTrackHit(event.x, event.y)) {
+                                if (event.action == android.view.MotionEvent.ACTION_UP) seekTaps++
+                                true
+                            } else false
+                        }
+                        find(R.id.btnPlayPause).setOnTouchListener { _, event ->
+                            if (event.action == android.view.MotionEvent.ACTION_UP) playTaps++
+                            true
+                        }
+                        fun tap(x: Float, y: Float) {
+                            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                                val event = android.view.MotionEvent.obtain(0L, 10L, action, x, y, 0)
+                                try { controls.dispatchTouchEvent(event) } finally { event.recycle() }
+                            }
+                        }
+                        tap(ring.x + ring.width / 2f, ring.y + 3f)
+                        val playButton = find(R.id.btnPlayPause)
+                        tap(playButton.x + playButton.width / 2f, playButton.y + playButton.height / 2f)
+                        assertEquals("$label ring hit", 1, seekTaps)
+                        assertEquals("$label play hit", 1, playTaps)
+                    }
+                    if (!performance) {
+                        assertEquals(16f, (find(R.id.txtTimeCurrent) as TextView).textSize, .01f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun compactClassicMinimalSeparatesTimelineFromMetadataAndActions() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        for ((width, height) in listOf(560 to 124, 690 to 160)) {
+            val root = LayoutInflater.from(context).inflate(R.layout.activity_home, null)
+            val panel = root.findViewById<ClassicMusicPanelLayout>(R.id.musicWidget)
+            fun find(id: Int): View = panel.findViewById(id)
+            fun bounds(view: View) = android.graphics.Rect(0, 0, view.width, view.height).also {
+                panel.offsetDescendantRectToMyCoords(view, it)
+            }
+            find(R.id.btnSpotifyPlaylists).visibility = View.VISIBLE
+            (find(R.id.txtSongName) as TextView).text = "Título largo de la pista"
+            (find(R.id.txtTimeCurrent) as TextView).text = "120:59"
+            (find(R.id.txtTimeTotal) as TextView).text = "180:00"
+            for (block in listOf(false, true)) {
+                find(R.id.musicProgressBlock).visibility = if (block) View.VISIBLE else View.GONE
+                find(R.id.musicProgress).visibility = if (block) View.GONE else View.VISIBLE
+                panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                panel.layout(0, 0, width, height)
+                val seek = find(R.id.musicProgressTouch)
+                assertEquals(56, seek.height)
+                val obstacles = listOf(R.id.btnSelectorMusica, R.id.btnSpotifyPlaylists, R.id.txtSongName,
+                    R.id.controlsLayout, R.id.cardAlbum)
+                for (id in obstacles) {
+                    assertFalse("$width seek ${bounds(seek)} overlaps ${panel.resources.getResourceEntryName(id)} ${bounds(find(id))}",
+                        android.graphics.Rect.intersects(bounds(seek), bounds(find(id))))
+                }
+                assertFalse(android.graphics.Rect.intersects(bounds(find(R.id.txtTimeCurrent)), bounds(find(R.id.txtTimeTotal))))
+            }
+        }
+    }
+
+    @Test fun performanceControlsAnnounceShuffleAndRepeatState() {
+        val activity = org.robolectric.Robolectric.buildActivity(
+            com.ruben.launcherruby.testing.MapSettingsTestActivity::class.java
+        ).setup()
+        val binding = com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding.inflate(activity.get().layoutInflater)
+        val controller = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(binding, io.mockk.mockk(relaxed = true))
+        try {
+            for ((shuffle, repeat) in listOf(
+                false to android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
+                true to android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE,
+                true to android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL
+            )) {
+                controller.onMusicState(com.ruben.launcherruby.features.music.MusicManager.MusicState(
+                    soportaShuffle = true, soportaRepeat = true, shuffleOn = shuffle, repeatMode = repeat
+                ))
+                assertEquals(shuffle, binding.btnShuffleCruise.isSelected)
+                assertEquals(binding.root.context.getString(if (shuffle) R.string.music_shuffle_on else R.string.music_shuffle_off),
+                    binding.btnShuffleCruise.contentDescription)
+                assertEquals(repeat != android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE, binding.btnRepeatCruise.isSelected)
+                val label = when (repeat) {
+                    android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ONE -> R.string.music_repeat_one
+                    android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL -> R.string.music_repeat_all
+                    else -> R.string.music_repeat_off
+                }
+                assertEquals(binding.root.context.getString(label), binding.btnRepeatCruise.contentDescription)
+            }
+        } finally { activity.pause().stop().destroy() }
+    }
+
     @Test fun classicPanoramicRadioReservesRoomForTheWave() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
         val root = LayoutInflater.from(context).inflate(R.layout.activity_home, null)

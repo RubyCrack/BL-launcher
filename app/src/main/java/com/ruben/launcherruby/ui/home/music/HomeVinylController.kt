@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.os.SystemClock
-import android.view.View
 import android.widget.ImageView
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
@@ -32,7 +31,7 @@ class HomeVinylController(
     private val stateProvider: () -> MusicManager.MusicState?,
     private val isHostAvailable: () -> Boolean,
     private val motionAllowed: () -> Boolean = { true },
-    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    private val nowMs: () -> Long = SystemClock::uptimeMillis,
     private val onSpinningChanged: (() -> Unit)? = null,
     private val onSpinFrame: (() -> Unit)? = null
 ) {
@@ -319,7 +318,7 @@ private class AndroidHomeVinylCard(
     val artwork: ImageView
 ) : HomeVinylCard {
     override val isRenderingVisible: Boolean
-        get() = card.isAttachedToWindow && card.windowVisibility == View.VISIBLE && card.isShown
+        get() = card.isRenderingVisible
     override fun setCircularRadius() { card.setVinylShape(true) }
     override var rotation: Float
         get() = artwork.rotation

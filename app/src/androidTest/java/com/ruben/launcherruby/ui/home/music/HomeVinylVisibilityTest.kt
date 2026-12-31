@@ -129,6 +129,20 @@ class HomeVinylVisibilityTest {
         assertRotationAdvances()
     }
 
+    @Test fun opaqueWindowStopsSpinAndReturningRestartsWithoutMusicEvent() {
+        val coveringActivity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, MotionTestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        )
+        try {
+            await { card.windowVisibility != View.VISIBLE && !controller.isSpinning }
+            assertRotationStaysStill()
+        } finally {
+            instrumentation.runOnMainSync { coveringActivity.finish() }
+        }
+        assertRotationAdvances()
+    }
+
     @Test fun pauseAndDestroyRemoveObserversAndCannotRestartFromViewEvents() {
         lateinit var pausedObserver: Any
         instrumentation.runOnMainSync {

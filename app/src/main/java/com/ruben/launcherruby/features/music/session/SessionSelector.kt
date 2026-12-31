@@ -59,10 +59,9 @@ internal object SessionSelector {
         }
 
         // Confirmed radio outranks residual app sessions; preferences still break native ties.
-        val activeRadio = selectables.filter {
-            radioActiveNative && it.isActive && (it.isOemProxySource || it.isNativeRadioSource)
-        }
-        val ranked = activeRadio.ifEmpty { selectables }
+        val ranked = if (radioActiveNative) selectables.filter {
+            it.isOemProxySource || it.isNativeRadioSource || it.isNativeBluetoothSource
+        } else selectables
         val chosen = ranked.firstOrNull { it.packageName == preferredPackage && it.isActive }
             // Separación Jancar/OEM vs apps normales: una app estándar (Spotify, Deezer, RockFM…)
             // que está reproduciendo gana al proxy OEM / fuente nativa. Sin esto, desde que el proxy

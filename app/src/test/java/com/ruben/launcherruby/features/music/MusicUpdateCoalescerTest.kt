@@ -5,6 +5,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -12,6 +13,25 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MusicUpdateCoalescerTest {
+    @Test fun expiryPublishesOnceWithoutNewEventsAndCanBeCancelled() = runTest {
+        val updates = MusicUpdateCoalescer(waitForWindow = {})
+        var publications = 0
+        backgroundScope.launch { updates.collect { publications++ } }
+        updates.scheduleExpiry(backgroundScope, 5_000L, 0L)
+        advanceTimeBy(4_999L)
+        updates.scheduleExpiry(backgroundScope, 5_000L, 4_999L)
+        runCurrent()
+        assertEquals(0, publications)
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(1, publications)
+        updates.scheduleExpiry(backgroundScope, 10_000L, 5_000L)
+        updates.cancelExpiry()
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(1, publications)
+    }
+
     @Test fun idleSourceSchedulesNoWindowAndBurstPublishesOnlyOnce() = runTest {
         val windows = Channel<Unit>(Channel.UNLIMITED)
         var waits = 0

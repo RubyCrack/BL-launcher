@@ -1,14 +1,11 @@
 package com.ruben.launcherruby.ui.views
 
-import com.ruben.launcherruby.core.theme.ThemeManager
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -75,7 +72,7 @@ class PillProgressView @JvmOverloads constructor(
         if (baseColor == color) return
         baseColor = color
         progressPaint.color = color
-        rebuildShader()
+
         invalidate()
     }
 
@@ -151,7 +148,6 @@ class PillProgressView @JvmOverloads constructor(
             drawPath.reset()
             pathMeasure.setPath(pathTrack, false)
             trackPoints = FloatArray(0)
-            progressPaint.shader = null
             pathDirty = true
             return
         }
@@ -163,19 +159,7 @@ class PillProgressView @JvmOverloads constructor(
         pathMeasure.setPath(pathTrack, true)
         trackPoints = pathTrack.approximate(0.5f)
         pathDirty = true
-        rebuildShader()
-    }
 
-    private fun rebuildShader() {
-        if (bounds.width() <= 0f) return
-        val dimColor = ThemeManager.dimColor(baseColor, 0.4f)
-        val shader = LinearGradient(
-            bounds.left, 0f, bounds.right, 0f,
-            intArrayOf(dimColor, baseColor),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        progressPaint.shader = shader
     }
 
     private fun rebuildProgressPath() {
@@ -188,7 +172,14 @@ class PillProgressView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        val trackWidth = trackPaint.strokeWidth
+        val trackColor = trackPaint.color
+        trackPaint.color = 0xFF929292.toInt()
         canvas.drawPath(pathTrack, trackPaint)
+        trackPaint.strokeWidth = (trackWidth - 2f * resources.displayMetrics.density).coerceAtLeast(1f)
+        trackPaint.color = trackColor
+        canvas.drawPath(pathTrack, trackPaint)
+        trackPaint.strokeWidth = trackWidth
 
         if (pathDirty) {
             rebuildProgressPath()

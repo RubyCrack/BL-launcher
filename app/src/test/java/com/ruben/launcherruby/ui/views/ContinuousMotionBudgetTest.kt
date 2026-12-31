@@ -203,6 +203,7 @@ class ContinuousMotionBudgetTest {
         attachment.javaClass.getDeclaredField("mWindowVisibility").run {
             isAccessible = true; setInt(attachment, View.VISIBLE)
         }
+        view.dispatchWindowVisibilityChanged(View.VISIBLE)
     }
 
     private fun canAnimate(view: MiniEqualizerView) = view.javaClass.getDeclaredMethod("canAnimate")

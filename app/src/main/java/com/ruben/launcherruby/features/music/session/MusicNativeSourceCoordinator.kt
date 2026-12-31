@@ -37,7 +37,8 @@ internal class MusicNativeSourceCoordinator(
     private val nowMs: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state,
     private val onPowerSessionInvalidated: () -> Unit = {},
-    private val onCallActive: () -> Unit = {}
+    private val onCallActive: () -> Unit = {},
+    private val sourceSnapshot: StateFlow<JancarMediaSourceClient.MediaSourceSnapshot>? = null
 ) {
     private val autoReturnGate = NativeRadioAutoReturnGate(AUTO_RETURN_WINDOW_MS)
     private var lastCallActive = false
@@ -62,7 +63,18 @@ internal class MusicNativeSourceCoordinator(
             powerState.collect { if (isCurrentGeneration(generation)) powerSessionRevision() }
         }
         sourceJob = scopeProvider().launch(DispatcherProvider.main) {
-            mediaSource.collect { source -> onMediaSourceChanged(generation, source) }
+            val samples = sourceSnapshot
+            if (samples == null) {
+                mediaSource.collect { source -> onMediaSourceChanged(generation, source) }
+            } else {
+                combine(mediaSource, samples) { source, sample -> source to sample }
+                    .collect { (source, sample) ->
+                        if (source != sample.source || !isCurrentGeneration(generation)) return@collect
+                        if (lastSource != source) onMediaSourceChanged(generation, source)
+                        // Tras STR o reconexión puede renovarse la muestra sin cambiar el identificador.
+                        else if (isNoMediaSource(source) || isRadioSource(source)) evaluateContinuity(source)
+                    }
+            }
         }
         radioJob = scopeProvider().launch(DispatcherProvider.main) {
             combine(mediaSource, radioSnapshot) { source, snapshot -> source to snapshot }
@@ -96,6 +108,13 @@ internal class MusicNativeSourceCoordinator(
         (!nativeRadioLaunch && isRadioSource(mediaSource.value)) ||
             bluetoothSnapshot.value.isCallActive
 
+    fun supersedesAutoResume(launchSource: Int?, source: Int = mediaSource.value): Boolean =
+        source != launchSource && when (source) {
+            MediaSourceCatalog.SOURCE_BT_MUSIC, MediaSourceCatalog.SOURCE_AUX,
+            MediaSourceCatalog.SOURCE_VIDEO, MediaSourceCatalog.SOURCE_DVD -> true
+            else -> false
+        }
+
     fun stop() {
         stopCollectors()
         autoReturnGate.clear()
@@ -128,6 +147,7 @@ internal class MusicNativeSourceCoordinator(
 
     fun recordNativeRadioLaunch(packageName: String, nowMs: Long) {
         if (powerSessionRevision() == null) return
+        continuityJob?.cancel()
         if (!NativeRadioContinuityProcess.recordLaunch(
                 packageName = packageName,
                 launched = true,
@@ -216,6 +236,11 @@ internal class MusicNativeSourceCoordinator(
         }
     }
 
+    private fun sourceConfirmed(source: Int, revision: Long): Boolean {
+        val sample = sourceSnapshot?.value ?: return true
+        return sample.source == source && sample.isCurrent(nowMs(), revision)
+    }
+
     private fun evaluateContinuity(source: Int) {
         if (automaticPlaybackBlocked(nativeRadioLaunch = true)) {
             continuityJob?.cancel()
@@ -223,6 +248,10 @@ internal class MusicNativeSourceCoordinator(
             return
         }
         val powerRevision = powerSessionRevision() ?: return
+        if (!sourceConfirmed(source, powerRevision)) {
+            continuityJob?.cancel()
+            return
+        }
         val generation = observerGeneration ?: return
         if (!isCurrentGeneration(generation)) return
         val nowMs = nowMs()
@@ -250,7 +279,8 @@ internal class MusicNativeSourceCoordinator(
             var attempted = false
             try {
                 if (automaticPlaybackBlocked(nativeRadioLaunch = true) || powerSessionRevision() != powerRevision || !homeForeground || !isCurrentGeneration(generation) ||
-                    !isNoMediaSource(mediaSource.value) || !NativeRadioContinuityProcess.isCurrent(recovery)) return@launch
+                    !isNoMediaSource(mediaSource.value) || !sourceConfirmed(source, powerRevision) ||
+                    !NativeRadioContinuityProcess.isCurrent(recovery)) return@launch
                 attempted = true
                 reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
                 onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened attempt=${recovery.attempt}")

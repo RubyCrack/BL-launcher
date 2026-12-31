@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.music.session
 
 import android.app.Application
+import com.ruben.launcherruby.features.music.MusicAppLaunchCoordinator
+import com.ruben.launcherruby.features.music.MusicAppLaunchMode
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
@@ -25,6 +27,61 @@ class NativeRadioContinuityLifecycleTest {
     @Test fun aQuickReturnToHomeKeepsTheBoundedRetry() = scenario(changeSource = false)
     @Test fun anotherSourceCancelsTheDelayedRetry() = scenario(changeSource = true)
     @Test fun callCancelsFmRetryBeforeCollectorAndHangupDoesNotRearmIt() = scenario(changeSource = false, call = true)
+
+    @Test fun disconnectedNoneNeedsFreshConfirmationAndManualChoiceCancelsRetry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val source = MutableStateFlow(1)
+        val power = MutableStateFlow(McuState(powerRevision = 7L))
+        val sample = MutableStateFlow(JancarMediaSourceClient.MediaSourceSnapshot(
+            source = 1, lastSampleAtMs = 1_000L, powerRevision = 7L
+        ))
+        var attempts = 0
+        val coordinator = MusicNativeSourceCoordinator(
+            scopeProvider = { backgroundScope }, isCurrentGeneration = { true },
+            mediaSource = source, sourceSnapshot = sample, powerState = power,
+            mediaMetadata = { MutableStateFlow(JancarMediaSourceClient.MediaMetadataSnapshot()) },
+            radioSnapshot = MutableStateFlow(JancarRadioClient.RadioSnapshot(freqRaw = 100_300)),
+            bluetoothSnapshot = MutableStateFlow(JancarBluetoothClient.BtSnapshot()),
+            isRadioSource = { it == 1 }, isNoMediaSource = { it == -1 }, isBluetoothMusicSource = { it == 7 },
+            isNativeRadioPackage = { it == "com.jancar.radio" }, onStateRefreshRequested = {},
+            onNativeRadioReady = {}, onNativeRadioContinuityRequired = { _, _ -> attempts++; false },
+            onDiagnostic = {}, nowMs = { 10_000L + testScheduler.currentTime }
+        )
+        try {
+            coordinator.start(1L)
+            coordinator.onHomeForegroundChanged(true)
+            runCurrent()
+            coordinator.recordNativeRadioLaunch("com.jancar.radio", 10_000L)
+            sample.value = sample.value.copy(lastSampleAtMs = 10_000L)
+            runCurrent()
+            sample.value = sample.value.copy(source = -1, powerRevision = null)
+            source.value = -1
+            runCurrent()
+            assertEquals(0, attempts)
+            sample.value = sample.value.copy(powerRevision = 6L)
+            runCurrent()
+            assertEquals(0, attempts)
+            sample.value = sample.value.copy(powerRevision = 7L, lastSampleAtMs = 1_000L)
+            runCurrent()
+            assertEquals(0, attempts)
+            sample.value = sample.value.copy(lastSampleAtMs = 10_000L)
+            runCurrent()
+            assertEquals(1, attempts)
+            val launcher = MusicAppLaunchCoordinator(
+                selectPackage = {}, launchPackage = { true }, armAutoResume = { error("manual launch") },
+                cancelAutoResume = {}, onManualLaunch = { coordinator.recordNativeRadioLaunch(it, 10_001L) }
+            )
+            launcher.launch("com.spotify.music", MusicAppLaunchMode.MANUAL_OPEN)
+            advanceTimeBy(2_000L)
+            coordinator.onHomeForegroundChanged(true)
+            runCurrent()
+            assertEquals(1, attempts)
+        } finally {
+            coordinator.stop()
+            NativeRadioContinuityProcess.clear()
+            Dispatchers.resetMain()
+        }
+    }
 
     @Test fun returningAfterCancellingBeforeLaunchStillRecoversRadio() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

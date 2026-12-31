@@ -18,7 +18,7 @@ import org.junit.Test
 
 class HomeMusicBlurResourceOwnerTest {
     @Test
-    fun foregroundTrim_cancelsVisualEffectsButKeepsTheDisplayedBackdrop() {
+    fun foregroundTrim_cancelsVisualEffectsAndClearsBackdropFromPreviousTrack() {
         val events = mutableListOf<String>()
         val backdrop = HomeMusicBackdropState()
         val shownArtwork = request(ArtworkIdentity(1, 1))
@@ -38,7 +38,7 @@ class HomeMusicBlurResourceOwnerTest {
 
         assertEquals(listOf("backdrop", "trim"), events)
         assertFalse(backdrop.isPending(pending))
-        assertTrue(backdrop.hasCurrent(shownArtwork))
+        assertFalse(backdrop.isShowing)
     }
 
     @Test

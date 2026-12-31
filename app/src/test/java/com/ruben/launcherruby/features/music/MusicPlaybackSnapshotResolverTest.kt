@@ -34,6 +34,27 @@ class MusicPlaybackSnapshotResolverTest {
     }
 
     @Test
+    fun bluetoothGapExpiresAtOriginalDeadlineAndDisconnectClearsMetadata() {
+        val connected = input(
+            sourceInput = source(bluetooth = true, proxy = true),
+            hasController = false,
+            bluetoothConnected = true
+        )
+        val withTrack = connected.copy(oemBluetoothMetadata = TrackMetadata(title = "Last track"))
+        resolver.resolve(withTrack)
+        val cached = resolver.resolve(connected.copy(nowMs = 5_999L))
+        assertEquals(MetadataOrigin.CACHE, cached.metadataOrigin)
+        assertEquals(6_000L, resolver.cachedBluetoothExpiry(cached))
+        assertEquals(PlaybackStatus.IDLE, resolver.resolve(connected.copy(nowMs = 6_000L)).playbackStatus)
+
+        resolver.resolve(withTrack)
+        val disconnected = resolver.resolve(withTrack.copy(bluetoothConnected = false))
+        assertEquals(PlaybackStatus.DISCONNECTED, disconnected.playbackStatus)
+        assertEquals(TrackMetadata(), disconnected.metadata)
+        assertEquals(PlaybackStatus.IDLE, resolver.resolve(connected).playbackStatus)
+    }
+
+    @Test
     fun emptyResolvedArtist_usesFallbackButPreservesRawArtist() {
         val snapshot = resolver.resolve(
             input(originalArtistRaw = "", fallbackArtist = "Radio")

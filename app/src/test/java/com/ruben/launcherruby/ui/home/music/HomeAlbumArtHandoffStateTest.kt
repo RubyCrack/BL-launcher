@@ -81,6 +81,20 @@ class HomeAlbumArtHandoffStateTest {
         assertFalse(resumed.trackChanged)
     }
 
+    @Test fun discardedPresentationRebuildsOnceWithoutAcceptingOlderPublications() {
+        val state = HomeAlbumArtHandoffState()
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val current = source(revision = 2L)
+        state.onPublication(current, key, PlaybackStatus.PLAYING, hasRealArtwork = true)
+        state.discardPresentation()
+        assertNull(state.onPublication(source(revision = 1L), key, PlaybackStatus.PLAYING))
+        val restored = state.onPublication(current, key, PlaybackStatus.PLAYING, hasRealArtwork = true)!!
+        assertTrue(restored.presentationDiscarded)
+        assertFalse(restored.trackChanged)
+        assertFalse(restored.isReplay)
+        assertTrue(state.onPublication(current, key, PlaybackStatus.PLAYING, hasRealArtwork = true)!!.isReplay)
+    }
+
     @Test fun identicalIdlePublication_isReplay() {
         val state = HomeAlbumArtHandoffState()
         val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")

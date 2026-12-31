@@ -57,6 +57,7 @@ class MiniEqualizerView @JvmOverloads constructor(
     private var frameIntervalMs: Long? = null
     private var followsVinyl = false
     private var frameScheduled = false
+    private var renderingVisible = false
     private val frameRunnable = Runnable {
         frameScheduled = false
         if (canAnimate()) advanceHeights() else applyStaticHeights()
@@ -79,7 +80,7 @@ class MiniEqualizerView @JvmOverloads constructor(
     }
 
     private fun canAnimate(): Boolean = isPlaying && playbackMotionAllowed && frameIntervalMs != null &&
-        isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+        renderingVisible &&
         android.animation.ValueAnimator.areAnimatorsEnabled() &&
         com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake
 
@@ -92,7 +93,12 @@ class MiniEqualizerView @JvmOverloads constructor(
         cancelFrame()
         lastFrameTime = 0L
         if (!canAnimate()) applyStaticHeights()
-        if (isAttachedToWindow && isShown && windowVisibility == VISIBLE) invalidate()
+        if (renderingVisible) invalidate()
+    }
+
+    private fun syncRenderingVisibility(windowVisibility: Int = this.windowVisibility) {
+        renderingVisible = isAttachedToWindow && windowVisibility == VISIBLE && isShown
+        syncAnimation()
     }
 
     private fun staticHeights() = if (isPlaying) playingStaticHeights else restingHeights
@@ -205,20 +211,21 @@ class MiniEqualizerView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        syncAnimation()
+        syncRenderingVisibility()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (isAttachedToWindow) syncAnimation()
+        if (isAttachedToWindow) syncRenderingVisibility()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (isAttachedToWindow) syncAnimation()
+        if (isAttachedToWindow) syncRenderingVisibility(visibility)
     }
 
     override fun onDetachedFromWindow() {
+        renderingVisible = false
         cancelFrame()
         super.onDetachedFromWindow()
     }

@@ -189,7 +189,8 @@ internal class HomeAlbumArtHandoffState {
         val playbackStatusChanged: Boolean,
         val artworkPresenceChanged: Boolean,
         val renderSignatureChanged: Boolean,
-        val isReplay: Boolean
+        val isReplay: Boolean,
+        val presentationDiscarded: Boolean
     )
 
     var activeKey: AlbumArtSnapshotKey? = null
@@ -197,6 +198,12 @@ internal class HomeAlbumArtHandoffState {
 
     private var realArtworkVersion = 0L
     private var publicationToken: PublicationToken? = null
+    private var presentationDiscarded = false
+
+    fun discardPresentation() {
+        presentationDiscarded = true
+        invalidateSnapshotRequests()
+    }
     private var playbackStatus: PlaybackStatus? = null
     private var hasRealArtwork: Boolean? = null
     private var renderSignature: HomeAlbumArtRenderSignature? = null
@@ -230,11 +237,13 @@ internal class HomeAlbumArtHandoffState {
             playbackStatusChanged = playbackStatus != nextPlaybackStatus,
             artworkPresenceChanged = this.hasRealArtwork != hasRealArtwork,
             renderSignatureChanged = this.renderSignature != renderSignature,
-            isReplay = previousToken == nextToken &&
+            presentationDiscarded = presentationDiscarded,
+            isReplay = !presentationDiscarded && previousToken == nextToken &&
                 playbackStatus == nextPlaybackStatus &&
                 this.hasRealArtwork == hasRealArtwork &&
                 this.renderSignature == renderSignature
         )
+        presentationDiscarded = false
         activeKey = key
         publicationToken = nextToken
         playbackStatus = nextPlaybackStatus

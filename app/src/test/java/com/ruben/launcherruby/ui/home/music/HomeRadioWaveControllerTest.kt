@@ -244,6 +244,20 @@ class HomeRadioWaveControllerTest {
     }
 
     @Test
+    fun thermalChangesGateGlowAndRestoreItsTemperatureAllowance() {
+        val port = FakePort().apply { currentState = playingState() }
+        val controller = HomeRadioWaveController(port) { port.environment }
+        controller.onResume()
+
+        controller.setThermalLevel(ThermalLevel.WARM)
+        assertEquals(false, port.thermalGlowAllowed)
+        controller.setThermalLevel(ThermalLevel.HOT)
+        assertEquals(false, port.thermalGlowAllowed)
+        controller.setThermalLevel(ThermalLevel.NORMAL)
+        assertEquals(true, port.thermalGlowAllowed)
+    }
+
+    @Test
     fun disabledSystemAnimatorsHideInsteadOfShowingFrozenView() {
         val port = FakePort().apply {
             currentState = playingState()
@@ -489,6 +503,7 @@ class HomeRadioWaveControllerTest {
         var sessionReads = 0
         var permissionRequests = 0
         var lastFrameIntervalMs = 0L
+        var thermalGlowAllowed: Boolean? = null
         var started = false
         var scaleChangeCallback: ((Boolean) -> Unit)? = null
         val events = mutableListOf<String>()
@@ -524,6 +539,9 @@ class HomeRadioWaveControllerTest {
         }
         override fun setFrameIntervalMs(intervalMs: Long) {
             lastFrameIntervalMs = intervalMs
+        }
+        override fun setThermalGlowAllowedByTemperature(allowed: Boolean) {
+            thermalGlowAllowed = allowed
         }
         override fun areAnimatorsEnabled(): Boolean = animatorsEnabled
         override fun startSimulated() {

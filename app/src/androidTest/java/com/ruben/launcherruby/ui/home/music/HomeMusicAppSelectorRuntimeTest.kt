@@ -32,12 +32,15 @@ class HomeMusicAppSelectorRuntimeTest {
             lateinit var controller: HomeMusicAppSelectorController
             lateinit var manager: MusicManager
             var request: Job? = null
+            lateinit var anchor: View
             try {
                 scenario.onActivity { activity ->
+                    anchor = View(activity)
+                    activity.setContentView(anchor)
                     val prefs = ProfilePrefsManager(activity)
                     manager = MusicManager(activity, prefs)
                     controller = HomeMusicAppSelectorController(activity, activity.lifecycleScope, manager, prefs)
-                    controller.showSelector(View(activity))
+                    controller.showSelector(anchor)
                     request = selectionJob(controller)
                     assertTrue(request != null || dialog(controller) != null)
                 }
@@ -50,8 +53,8 @@ class HomeMusicAppSelectorRuntimeTest {
                     assertNull(dialog(controller))
                 }
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                scenario.onActivity { activity ->
-                    controller.showSelector(View(activity))
+                scenario.onActivity {
+                    controller.showSelector(anchor)
                     request = selectionJob(controller)
                     assertTrue(request != null || dialog(controller) != null)
                 }

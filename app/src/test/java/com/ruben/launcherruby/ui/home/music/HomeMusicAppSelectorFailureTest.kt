@@ -77,6 +77,35 @@ class HomeMusicAppSelectorFailureTest {
     }
 
     @Test
+    fun startedFreeformAcceptsOnlyAnAttachedVisibleAnchor() {
+        val host = Robolectric.buildActivity(FailingPmActivity::class.java).setup()
+        val activity = host.get()
+        val anchor = View(activity)
+        activity.setContentView(anchor)
+        var freeformWidth: Int? = 250
+        val controller = HomeMusicAppSelectorController(
+            activity, activity.lifecycleScope, mockk(relaxed = true), ProfilePrefsManager(activity),
+            Dispatchers.Unconfined, freeformSelectorWidth = { freeformWidth }
+        )
+        try {
+            host.pause()
+            assertTrue(controller.canShowSelector(anchor))
+            assertFalse(controller.canShowSelector(View(activity)))
+            anchor.visibility = View.INVISIBLE
+            assertFalse(controller.canShowSelector(anchor))
+            anchor.visibility = View.VISIBLE
+            freeformWidth = null
+            assertFalse(controller.canShowSelector(anchor))
+            freeformWidth = 250
+            host.stop()
+            assertFalse(controller.canShowSelector(anchor))
+        } finally {
+            controller.destroy()
+            host.destroy()
+        }
+    }
+
+    @Test
     fun destroyRemovesLifecycleObserverFromActivity() {
         val host = Robolectric.buildActivity(FailingPmActivity::class.java).setup()
         val activity = host.get()

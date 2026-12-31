@@ -2,14 +2,11 @@ package com.ruben.launcherruby.ui.views
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
-import com.ruben.launcherruby.core.theme.ThemeManager
 
 class HorizontalFillProgressView @JvmOverloads constructor(
     context: Context,
@@ -65,7 +62,7 @@ class HorizontalFillProgressView @JvmOverloads constructor(
         if (baseColor == color) return
         baseColor = color
         progressPaint.color = color
-        rebuildShader()
+
         invalidate()
     }
 
@@ -98,19 +95,7 @@ class HorizontalFillProgressView @JvmOverloads constructor(
         radius = bounds.height() / 2f
         trackPath.rewind()
         trackPath.addRoundRect(bounds, radius, radius, Path.Direction.CW)
-        rebuildShader()
-    }
 
-    private fun rebuildShader() {
-        if (bounds.width() <= 0f) return
-        val dimColor = ThemeManager.dimColor(baseColor, 0.4f)
-        val shader = LinearGradient(
-            bounds.left, 0f, bounds.right, 0f,
-            intArrayOf(dimColor, baseColor),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        progressPaint.shader = shader
     }
 
     override fun onDraw(canvas: Canvas) {

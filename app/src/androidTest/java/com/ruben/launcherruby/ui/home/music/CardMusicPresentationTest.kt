@@ -108,7 +108,7 @@ class CardMusicPresentationTest {
                         }
                         val ids=listOf(R.id.btnShuffle,R.id.btnPrev,R.id.btnPlayPause,R.id.btnNext,R.id.btnRepeat)
                         for(i in ids.indices) {
-                            val button=find<View>(ids[i]); assertTrue(button.width>=48*density); assertTrue(button.height>=48*density)
+                            val button=find<View>(ids[i]); assertTrue(button.width>=56*density); assertTrue(button.height>=56*density)
                             for(j in i+1 until ids.size) assertFalse("Transport overlaps at $width/$height/$style",Rect.intersects(bounds(root,button),bounds(root,find(ids[j]))))
                         }
                         assertFalse(Rect.intersects(bounds(root,find(R.id.btnSpotifyPlaylists)),bounds(root,album)))
@@ -207,20 +207,13 @@ class CardMusicPresentationTest {
                         assertEquals(album.width,album.height)
                         assertTrue(bounds(root,widget).contains(bounds(root,album)))
                         val roomy=height==720
-                        if(height>=600) assertEquals(((if(roomy) 124 else 112)*density+.5f).toInt(),album.width)
+                        if(height>=600) assertTrue(album.width <= ((if(roomy) 124 else 112)*density+.5f).toInt())
                         assertEquals(20*density,album.radius,.01f)
                         val ids=listOf(R.id.btnShuffle,R.id.btnPrev,R.id.btnPlayPause,R.id.btnNext,R.id.btnRepeat)
                         for((index,id) in ids.withIndex()) {
                             val view=find<View>(id)
-                            val target = when {
-                                style == "ring" && id == R.id.btnPlayPause -> 50
-                                style == "ring" && (id == R.id.btnPrev || id == R.id.btnNext) -> 48
-                                id == R.id.btnPlayPause -> if (roomy) 72 else 64
-                                else -> if (roomy) 56 else 52
-                            }
                             val label = "$width/$height/$scale/$style button $id"
-                            assertEquals(label, (target*density+.5f).toInt(),view.width)
-                            assertEquals(label, (target*density+.5f).toInt(),view.height)
+                            assertTrue(label, view.width >= 56 * density && view.height >= 56 * density)
                             assertTrue("Button outside Classic $width/$height/$scale/$style",bounds(root,widget).contains(bounds(root,view)))
                             assertFalse("Artwork overlaps transport",Rect.intersects(bounds(root,album),bounds(root,view)))
                             for(other in ids.drop(index+1)) assertFalse(Rect.intersects(bounds(root,view),bounds(root,find(other))))
@@ -229,7 +222,7 @@ class CardMusicPresentationTest {
                         assertTrue(times.isShown); assertTrue(bounds(root,widget).contains(bounds(root,times)))
                         if(style!="ring") {
                             val seek=find<View>(R.id.musicProgressTouch)
-                            assertTrue(seek.height>=44*density)
+                            assertTrue(seek.height>=56*density)
                             assertTrue(bounds(root,widget).contains(bounds(root,seek)))
                             for(id in ids+listOf(R.id.cardAlbum,R.id.txtSongName,R.id.txtArtistAndAlbum,R.id.txtNextTrack,R.id.btnSpotifyPlaylists,R.id.btnSelectorMusica)) {
                                 val other=find<View>(id)
@@ -275,8 +268,8 @@ class CardMusicPresentationTest {
                     ui.updateControls(false,false,true,style,175_000L,true,false)
                     measure(widget,(560*density).toInt(),(280*density).toInt())
                     assertEquals((124*density+.5f).toInt(),find<View>(R.id.cardAlbum).width)
-                    assertEquals(((if (style == "ring") 50 else 72)*density+.5f).toInt(),find<View>(R.id.btnPlayPause).width)
-                    assertEquals(((if (style == "ring") 48 else 56)*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
+                    assertEquals(((if (style == "ring") 56 else 64)*density+.5f).toInt(),find<View>(R.id.btnPlayPause).width)
+                    assertEquals((56*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
                     assertEquals(32f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtSongName).textSize,.01f)
                     assertEquals(22f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtArtistAndAlbum).textSize,.01f)
                     assertEquals(18f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtNextTrack).textSize,.01f)

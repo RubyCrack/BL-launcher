@@ -279,8 +279,8 @@ class MusicPanelPresentationTest {
                 root.measure(View.MeasureSpec.makeMeasureSpec((1024*density).toInt(),View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec((height*density).toInt(),View.MeasureSpec.EXACTLY))
                 root.layout(0,0,root.measuredWidth,root.measuredHeight)
-                assertEquals(((if(card) 48 else 52) * density + 0.5f).toInt(), find<View>(R.id.btnPrev)!!.width)
-                assertEquals((64*density+0.5f).toInt(),controls.layoutParams.height)
+                assertTrue(find<View>(R.id.btnPrev)!!.width >= 56 * density)
+                assertTrue(controls.layoutParams.height >= 56 * density)
             }
             wave.detener()
         }

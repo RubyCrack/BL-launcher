@@ -34,7 +34,12 @@ class MusicPanelContrastPolicyTest {
     @Test
     fun inactiveModesAndProgressTrackHaveStableContrastWithoutTransparency() {
         assertTrue(contrast(MusicPanelContrastPolicy.INACTIVE_FOREGROUND) >= 4.5)
-        assertTrue(contrast(MusicPanelContrastPolicy.PROGRESS_TRACK) >= 4.5)
+        for (accent in intArrayOf(0xFF00E5FF.toInt(), 0xFF00E676.toInt(), 0xFFFFAB00.toInt(), -1)) {
+            val fill = MusicPanelContrastPolicy.safeForeground(accent)
+            assertTrue(com.ruben.launcherruby.core.theme.ContrastMath.contrastRatio(
+                fill, MusicPanelContrastPolicy.PROGRESS_TRACK
+            ) >= 3.0)
+        }
         assertEquals(255, MusicPanelContrastPolicy.PROGRESS_TRACK ushr 24)
     }
 

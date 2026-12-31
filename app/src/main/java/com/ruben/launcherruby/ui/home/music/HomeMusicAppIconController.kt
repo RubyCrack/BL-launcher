@@ -104,16 +104,19 @@ internal class HomeMusicAppIconController(
     }
 
     private fun applyLoadResult(packageName: String, loaded: Boolean) {
-        if (loaded && port.renderCached(packageName)) {
-            automaticRetryUsed = false
-            defaultCallbackNotified = false
-            return
-        }
+        if (loaded && renderLoadedIcon(packageName)) return
 
         // Media sessions can publish position every second even when the icon is missing.
         if (failedAtMs == null) failedAtMs = nowMs()
         renderDefault()
         scheduleAutomaticRetry(packageName)
+    }
+
+    private fun renderLoadedIcon(packageName: String): Boolean {
+        if (!port.renderCached(packageName)) return false
+        automaticRetryUsed = false
+        defaultCallbackNotified = false
+        return true
     }
 
     /** Repaints only Spotify; active app icons and pending loads remain untouched. */
@@ -140,11 +143,11 @@ internal class HomeMusicAppIconController(
             return
         }
         if (result != null) {
-            if (result && !port.renderCached(packageName)) {
+            if (!result) {
+                applyLoadResult(packageName, loaded = false)
+            } else if (!renderLoadedIcon(packageName)) {
                 currentPackage = null
                 render(packageName)
-            } else {
-                applyLoadResult(packageName, result)
             }
             return
         }

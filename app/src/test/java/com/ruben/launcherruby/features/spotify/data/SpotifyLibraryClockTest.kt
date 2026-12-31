@@ -16,6 +16,18 @@ import org.robolectric.shadows.ShadowSystemClock
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class SpotifyLibraryClockTest {
+    @Test fun invalidationBeforeFirstArtworkAccessUsesTheLoaderPurgeQueue() {
+        val constructor = SpotifyServices::class.java.getDeclaredConstructor(android.content.Context::class.java)
+            .apply { isAccessible = true }
+        val services = constructor.newInstance(RuntimeEnvironment.getApplication())
+        val delegate = SpotifyServices::class.java.getDeclaredField("artworkDelegate")
+            .apply { isAccessible = true }.get(services) as Lazy<*>
+        assertFalse(delegate.isInitialized())
+        services.accounts.invalidatePending("PAPA")
+        assertTrue(delegate.isInitialized())
+        assertSame(delegate.value, services.artwork)
+    }
+
     @Suppress("UNCHECKED_CAST")
     @Test fun productionClockExpiresPlaybackQueueAndPagesAcrossDeepSleep() = runTest {
         val production = SpotifyServices.get(RuntimeEnvironment.getApplication()).library

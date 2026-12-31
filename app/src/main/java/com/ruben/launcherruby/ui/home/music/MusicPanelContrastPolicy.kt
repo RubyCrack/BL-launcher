@@ -4,9 +4,10 @@ import com.ruben.launcherruby.core.theme.ContrastMath
 
 /** Foregrounds for music surfaces whose brightest RGB channel is capped at 76. */
 internal object MusicPanelContrastPolicy {
+    const val MAX_SURFACE_CHANNEL = 76
     const val WORST_MUSIC_SURFACE = 0xFF4C4C4C.toInt()
     const val INACTIVE_FOREGROUND = 0xFFE0E0E4.toInt()
-    const val PROGRESS_TRACK = 0xFFBDBDC4.toInt()
+    const val PROGRESS_TRACK = 0xFF26262B.toInt()
     private const val MIN_FOREGROUND_CONTRAST = 4.5
 
     /** Preserves safe accents, otherwise lifts RGB toward white only as far as necessary. */

@@ -205,6 +205,13 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
+    fun memoryPressureKeepsManualThemeSuppressionUntilArtworkChanges() {
+        assertFalse(kotlinBlock(albumController, "fun onTrimMemory()").contains("suppressedArtworkAccentIdentity = null"))
+        assertFalse(kotlinBlock(albumController, "fun onLowMemory()").contains("suppressedArtworkAccentIdentity = null"))
+        assertTrue(albumController.contains("suppressedArtworkAccentIdentity != incomingArtworkIdentity"))
+    }
+
+    @Test
     fun memoryPressureCancelsPresentationWorkThroughResourceOwner() {
         val trim = kotlinBlock(albumController, "fun onTrimMemory()")
         val lowMemory = kotlinBlock(albumController, "fun onLowMemory()")

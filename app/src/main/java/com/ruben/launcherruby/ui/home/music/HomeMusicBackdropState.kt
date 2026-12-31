@@ -57,8 +57,9 @@ internal class HomeMusicBackdropState(
     }
 
     fun trimMemory() {
+        val replacingArtwork = pendingToken?.identity?.artwork?.let { it != currentIdentity?.artwork } == true
         cancelPending()
-        if (!active) currentIdentity = null
+        if (!active || replacingArtwork) currentIdentity = null
     }
 
     fun clear() {

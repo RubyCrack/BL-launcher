@@ -87,6 +87,22 @@ class HomeMusicAppIconControllerTest {
         assertNull(port.pendingRetry)
     }
 
+    @Test fun pausedSuccessConsumesTheLoadedIconOnceAfterCacheTrim() {
+        val port = FakePort()
+        val controller = HomeMusicAppIconController(port, port::recordDefaultTheme)
+        controller.render("player")
+        controller.pausePresentation()
+        port.loadedOnce = "player"
+        port.complete("player", loaded = true)
+
+        controller.resumePresentation("player")
+
+        assertEquals("player", port.displayedIcon)
+        assertEquals(listOf("player", "player"), port.renderAttempts)
+        assertEquals(listOf("player"), port.loadRequests)
+        assertNull(port.pendingRetry)
+    }
+
     @Test fun trimmedCacheAfterPausedSuccessReloadsWithoutCooldown() {
         val port = FakePort()
         val controller = HomeMusicAppIconController(port, port::recordDefaultTheme)
@@ -270,12 +286,15 @@ class HomeMusicAppIconControllerTest {
         var defaultIconCount = 0
         var defaultThemeCount = 0
         var displayedIcon = "default"
+        var loadedOnce: String? = null
         var scheduledRetryDelayMs: Long? = null
         var pendingRetry: (() -> Unit)? = null
 
         override fun renderCached(packageName: String): Boolean {
             renderAttempts += packageName
-            return (packageName in cachedPackages).also { if (it) displayedIcon = packageName }
+            val loaded = loadedOnce == packageName
+            if (loaded) loadedOnce = null
+            return (packageName in cachedPackages || loaded).also { if (it) displayedIcon = packageName }
         }
 
         override fun load(packageName: String, onLoaded: (Boolean) -> Unit) {

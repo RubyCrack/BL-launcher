@@ -68,12 +68,14 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             }
         }
         val compactTransport=contentHeight<dp(124)
-        ring.setStrokeWidthDp(if(ringActive) 8.5f else 10f)
-        resize(controls,if(compactTransport) 48 else if(ringActive) 72 else if(panoramic && !radio) 68 else if(roomy && !radio) 72 else 64,false)
-        resize(play,if(compactTransport) 48 else if(ringActive) 50 else if(panoramic) 68 else if(roomy) 72 else 64)
-        resize(previous,if(compactTransport) 48 else if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
-        resize(following,if(compactTransport) 48 else if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
-        modes.forEach { resize(it,if(compactTransport) 48 else if(ringActive && panoramic) 52 else if(panoramic || roomy) 56 else 52) }
+        val playSize = if (compactTransport || ringActive || contentWidth < dp(292)) 56 else if (roomy) 64 else 60
+        val sideSize = if (radio && !compactTransport) 64 else 56
+        ring.setStrokeWidthDp(if (contentWidth < dp(310)) 6f else 8.5f)
+        resize(controls, if (ringActive) playSize + 24 else if (radio) sideSize else playSize, false)
+        resize(play, playSize)
+        resize(previous, sideSize)
+        resize(following, sideSize)
+        modes.forEach { resize(it, 56) }
         val controlParams=controls.layoutParams as LayoutParams
         val defaultTopSpace=(contentHeight-controlParams.height-dp(8)).coerceAtLeast(1)
         val compact=defaultTopSpace<dp(90)
@@ -83,8 +85,10 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val waveVisible=wave.visibility==VISIBLE
         val fullHeightAlbumSize=minOf(contentHeight, dp(164)).coerceAtLeast(1)
         val ringTimesFlanking=panoramic && ringActive && (contentWidth-fullHeightAlbumSize-dp(12))>=dp(420)
+        val hasSeek = seek.visibility == VISIBLE
+        val splitTimeline = panoramic && hasSeek && topSpace < dp(86)
         val laneHeight=if(radio) 0
-            else if(seek.visibility==VISIBLE) dp(if(compactTransport) 24 else if(panoramic || compact) 44 else 48)
+            else if(hasSeek) dp(56)
             else if(ringTimesFlanking) dp(36)
             else if(time.visibility==VISIBLE) time.lineHeight else 0
         val minRadioRight=dp(if(compactTransport) 120 else 264)
@@ -97,7 +101,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             minOf(dp(if(roomy) 124 else 112),(topSpace-if(waveVisible) dp(28) else 0).coerceAtLeast(1))
         }
         val targetMaxWidth=dp(if(ringTimesFlanking) 256 else if(ringActive && panoramic) 320 else 260)
-        val targetControlMargin=dp(if(ringTimesFlanking) 48 else 6)
+        val targetControlMargin=dp(if(ringTimesFlanking) 48 else if(contentWidth < dp(308)) 0 else 6)
         if(controlParams.matchConstraintMaxWidth!=targetMaxWidth ||
             controlParams.marginStart!=targetControlMargin || controlParams.marginEnd!=targetControlMargin ||
             controlParams.bottomMargin!=targetBottomMargin) {
@@ -108,7 +112,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             controls.layoutParams=controlParams
             changed=true
         }
-        val timeSize=(if(compactTransport) 11f else if(panoramic) 16f else if(compact) 12f else if(roomy) 15f else 13.5f)*resources.displayMetrics.scaledDensity
+        val timeSize=16f*resources.displayMetrics.scaledDensity
         if(time.textSize!=timeSize || total.textSize!=timeSize) {
             time.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); total.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); changed=true
         }
@@ -123,14 +127,14 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         if(blockLp.height!=barHeight || blockLp.topMargin!=barTop) {
             blockLp.height=barHeight; blockLp.topMargin=barTop; blockProgress.layoutParams=blockLp; changed=true
         }
-        val baseTitleSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
+        val baseTitleSize=if(compact || contentWidth<dp(320)) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
         val currentSize=title.textSize
         val estimatedLineHeight=if(currentSize>0f && title.lineHeight>0) {
             title.lineHeight.toFloat()*(baseTitleSize/currentSize)
         } else {
             title.lineHeight.toFloat()
         }
-        val targetTitleSize=if(compact && (seek.visibility==VISIBLE || waveInline) && estimatedLineHeight+laneHeight+reservedForWave>topSpace) {
+        val targetTitleSize=if(!splitTimeline && compact && (hasSeek || waveInline) && estimatedLineHeight+laneHeight+reservedForWave>topSpace) {
             val budget=(topSpace-laneHeight-reservedForWave).coerceAtLeast(1)
             (baseTitleSize*((budget-1).coerceAtLeast(1).toFloat()/estimatedLineHeight.coerceAtLeast(1f))).coerceAtLeast(13f*resources.displayMetrics.density)
         } else {
@@ -149,7 +153,14 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         }
         show(timeline,laneHeight>0)
         val laneParams=timeline.layoutParams as LayoutParams
-        val expandedTimeline=(roomy || panoramic) && seek.visibility==VISIBLE
+        val expandedTimeline=(roomy || panoramic) && hasSeek
+        val titleParams = title.layoutParams as LayoutParams
+        val titleEnd = if (splitTimeline) R.id.classicTimeline else R.id.btnSpotifyPlaylists
+        if (titleParams.endToStart != titleEnd) {
+            titleParams.endToStart = titleEnd
+            title.layoutParams = titleParams
+            changed = true
+        }
         val centeredTimeline=expandedTimeline && !panoramic && topSpace>=dp(124)+laneHeight+dp(6)
         val ringTimesAbove=panoramic && ringActive && !ringTimesFlanking
         val placement = when {
@@ -179,11 +190,18 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
                 marginStart = dp(8),
                 marginEnd = dp(8)
             )
+            splitTimeline -> TimelinePlacement(
+                startToStart = LayoutParams.UNSET, startToEnd = LayoutParams.UNSET,
+                endToEnd = LayoutParams.UNSET, endToStart = R.id.btnSpotifyPlaylists,
+                topToTop = LayoutParams.PARENT_ID, topToBottom = LayoutParams.UNSET,
+                bottomToTop = R.id.controlsLayout, bottomToBottom = LayoutParams.UNSET,
+                bias = 1f, marginStart = 0, marginEnd = dp(6)
+            )
             else -> TimelinePlacement(
                 startToStart = if(centeredTimeline) LayoutParams.PARENT_ID else LayoutParams.UNSET,
                 startToEnd = if(centeredTimeline) LayoutParams.UNSET else R.id.cardAlbum,
-                endToEnd = if(expandedTimeline) LayoutParams.PARENT_ID else R.id.txtSongName,
-                endToStart = LayoutParams.UNSET,
+                endToEnd = if (topSpace - laneHeight - dp(2) >= dp(56)) LayoutParams.PARENT_ID else LayoutParams.UNSET,
+                endToStart = if (topSpace - laneHeight - dp(2) < dp(56)) R.id.btnSpotifyPlaylists else LayoutParams.UNSET,
                 topToTop = LayoutParams.UNSET,
                 topToBottom = R.id.classicMusicMetadataBottom,
                 bottomToTop = R.id.controlsLayout,
@@ -193,9 +211,10 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
                 marginEnd = 0
             )
         }
-        val gap=if(ringTimesFlanking || compactTransport) 0 else if(panoramic && seek.visibility==VISIBLE) dp(8) else if(compact) (topSpace-title.lineHeight-laneHeight).coerceIn(0,dp(4)) else dp(4)
+        val gap=if(ringTimesFlanking || compactTransport || splitTimeline) 0 else if(panoramic && seek.visibility==VISIBLE) dp(8) else if(compact) (topSpace-title.lineHeight-laneHeight).coerceIn(0,dp(4)) else dp(4)
         val bottomGap=if(ringTimesFlanking || compactTransport) 0 else if(compact && !panoramic) 0 else dp(2)
-        if(laneParams.endToEnd!=placement.endToEnd || laneParams.endToStart!=placement.endToStart ||
+        val laneWidth = if (splitTimeline) dp(128) else 0
+        if(laneParams.width != laneWidth || laneParams.endToEnd!=placement.endToEnd || laneParams.endToStart!=placement.endToStart ||
             laneParams.verticalBias!=placement.bias || laneParams.startToStart!=placement.startToStart ||
             laneParams.startToEnd!=placement.startToEnd || laneParams.topToTop!=placement.topToTop ||
             laneParams.topToBottom!=placement.topToBottom || laneParams.bottomToTop!=placement.bottomToTop ||
@@ -208,7 +227,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             laneParams.topToTop=placement.topToTop; laneParams.topToBottom=placement.topToBottom
             laneParams.bottomToTop=placement.bottomToTop; laneParams.bottomToBottom=placement.bottomToBottom
             laneParams.marginStart=placement.marginStart; laneParams.marginEnd=placement.marginEnd
-            laneParams.height=laneHeight; laneParams.topMargin=gap; laneParams.bottomMargin=bottomGap
+            laneParams.width=laneWidth; laneParams.height=laneHeight; laneParams.topMargin=gap; laneParams.bottomMargin=bottomGap
             timeline.layoutParams=laneParams; changed=true
         }
         val timeGravity=if(ringTimesFlanking) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.BOTTOM
@@ -218,7 +237,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val totalTargetGravity=timeGravity or android.view.Gravity.END
         val totalLp=total.layoutParams as android.widget.FrameLayout.LayoutParams
         if(totalLp.gravity!=totalTargetGravity) { totalLp.gravity=totalTargetGravity; total.layoutParams=totalLp; changed=true }
-        val metadataSpace=topSpace-(if(ringTimesFlanking) 0 else laneHeight+gap+bottomGap)-reservedForWave
+        val metadataSpace=topSpace-(if(ringTimesFlanking || splitTimeline) 0 else laneHeight+gap+bottomGap)-reservedForWave
         val showArtist=artist.text.isNotBlank() && metadataSpace>=title.lineHeight+dp(3)+artist.lineHeight
         show(artist,showArtist)
         show(nextSlot,next.visibility==VISIBLE && metadataSpace>=title.lineHeight+(if(showArtist) dp(3)+artist.lineHeight else 0)+dp(2)+next.lineHeight)

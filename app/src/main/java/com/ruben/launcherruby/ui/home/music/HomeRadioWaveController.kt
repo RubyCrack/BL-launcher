@@ -29,7 +29,7 @@ interface HomeRadioWavePort {
     fun areAnimatorsEnabled(): Boolean = true
     fun startSimulated()
     fun startVisualizer(audioSessionId: Int)
-    fun setThermalGlow(enabled: Boolean) = Unit
+    fun setThermalGlowAllowedByTemperature(allowed: Boolean) = Unit
     fun scheduleDelayedStop(delayMs: Long, onExpired: () -> Unit)
     fun cancelDelayedStop()
     fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) = Unit
@@ -137,7 +137,7 @@ class HomeRadioWaveController(
     fun setThermalLevel(level: ThermalLevel) {
         if (destroyed || thermalLevel == level) return
         thermalLevel = level
-        port.setThermalGlow(level == ThermalLevel.NORMAL)
+        port.setThermalGlowAllowedByTemperature(level == ThermalLevel.NORMAL)
         if (level == ThermalLevel.HOT) {
             ocultar()
         } else if (resumed) {
@@ -204,12 +204,14 @@ private class AndroidHomeRadioWavePort(
     private var stopJob: Job? = null
     private var animatorScaleChangeListener: ((Boolean) -> Unit)? = null
     private var observedWaveView: com.ruben.launcherruby.ui.views.RadioWaveView? = null
+    private var thermalGlowAllowed = true
 
     private fun wave() = views.radioWaveView?.also { current ->
         val previous = observedWaveView
         if (previous !== current) {
             previous?.setAnimatorScaleChangeListener(null)
             observedWaveView = current
+            current.setThermalGlowAllowedByTemperature(thermalGlowAllowed)
         }
         current.setAnimatorScaleChangeListener(animatorScaleChangeListener)
     } ?: run {
@@ -237,8 +239,9 @@ private class AndroidHomeRadioWavePort(
     override fun startVisualizer(audioSessionId: Int) {
         wave()?.iniciarConVisualizer(audioSessionId)
     }
-    override fun setThermalGlow(enabled: Boolean) {
-        wave()?.setThermalGlow(enabled)
+    override fun setThermalGlowAllowedByTemperature(allowed: Boolean) {
+        thermalGlowAllowed = allowed
+        wave()?.setThermalGlowAllowedByTemperature(allowed)
     }
     override fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) {
         animatorScaleChangeListener = listener

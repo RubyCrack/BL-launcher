@@ -131,7 +131,7 @@ class HomeSpotifyLibraryRenderingTest {
             instrumentation.waitForIdleSync()
             fun checkSpacing() {
                 val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
-                val content=popup.contentView
+                val content=popup.contentView.findViewById<View>(R.id.spotifyBrowserContent)
                 val density=content.resources.displayMetrics.density
                 val navigation=content.findViewById<View>(R.id.spotifyBrowserNavigation)
                 val header=content.findViewById<View>(R.id.spotifyBrowserHeader)

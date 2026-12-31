@@ -543,6 +543,9 @@ class MusicManagerSourceTransitionsTest {
         try {
             session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
             val controller = MediaController(instrumentation.targetContext, session.sessionToken)
+            val selected = MusicManager::class.java.getDeclaredMethod("seleccionarSesionActiva", List::class.java)
+                .apply { isAccessible = true }.invoke(manager, listOf(controller))
+            assertNull(selected)
             MusicManager::class.java.getDeclaredMethod("onSessionControllerChanged", MediaController::class.java)
                 .apply { isAccessible = true }.invoke(manager, controller)
             assertEquals("com.jancar.radio", manager.paquetePreferido)
@@ -612,7 +615,7 @@ class MusicManagerSourceTransitionsTest {
     }
 
     @Suppress("UNCHECKED_CAST")
-    @Test fun sameTokenSourceChangeRefreshesNextTrack() = onMain {
+    @Test fun radioSourceRetiresStandardControllerAndClearsNextTrack() = onMain {
         val session = MediaSession(instrumentation.targetContext, "same-token-source")
         try {
             val controller = MediaController(instrumentation.targetContext, session.sessionToken)
@@ -631,7 +634,7 @@ class MusicManagerSourceTransitionsTest {
             val generation = field(manager, "lifecycleGeneration") as AtomicLong
             (field(manager, "nativeSourceCoordinator") as MusicNativeSourceCoordinator)
                 .onMediaSourceChanged(generation.get(), source.value)
-            assertSame(controller, field(connection, "activeController"))
+            assertNull(field(connection, "activeController"))
             MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
                 .apply { isAccessible = true }.invoke(manager, generation.get())
             assertNull(manager.state.value.nextTrack)

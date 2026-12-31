@@ -33,10 +33,13 @@ class MusicAppLaunchCoordinatorTest {
                 30_000L, 3_000L, 5, { nowMs }, { null }, {}, {}, 60_000L
             )
             pending.mark("A")
+            val manualLaunches = mutableListOf<String>()
             val launch = MusicAppLaunchCoordinator(
                 selectPackage = { assertFalse(pending.hasPendingRequests()) },
-                launchPackage = { success }, armAutoResume = {}, cancelAutoResume = { pending.clear() })
+                launchPackage = { success }, armAutoResume = {}, cancelAutoResume = { pending.clear() },
+                onManualLaunch = { manualLaunches += it })
             assertEquals(success, launch.launch("B", MusicAppLaunchMode.MANUAL_OPEN))
+            assertEquals(if (success) listOf("B") else emptyList<String>(), manualLaunches)
             nowMs = 3_000L
             assertFalse(pending.hasPendingRequests())
         }

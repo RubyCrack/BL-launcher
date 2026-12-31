@@ -61,6 +61,9 @@ class BluetoothMetadataContinuity(private val ttlMs: Long) {
         }
     }
 
+    internal val expiresAtMs: Long?
+        get() = if (lastValid.hasDisplayText) lastValidAtMs + ttlMs else null
+
     fun reset() {
         lastValid = TrackMetadata()
         lastValidAtMs = 0L

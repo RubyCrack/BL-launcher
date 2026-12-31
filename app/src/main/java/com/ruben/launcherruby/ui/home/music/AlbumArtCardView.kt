@@ -12,6 +12,8 @@ class AlbumArtCardView @JvmOverloads constructor(
     defStyleAttr: Int = com.google.android.material.R.attr.materialCardViewStyle
 ) : MaterialCardView(context, attrs, defStyleAttr) {
     internal var onRenderingVisibilityChanged: ((Boolean) -> Unit)? = null
+    internal var isRenderingVisible = false
+        private set
 
     private var circular = false
     private var rectangularRadius = 0f
@@ -28,29 +30,33 @@ class AlbumArtCardView @JvmOverloads constructor(
         if (circular) radius = minOf(w, h) / 2f
     }
 
-    private fun notifyVisibility() {
-        onRenderingVisibilityChanged?.invoke(
-            isAttachedToWindow && windowVisibility == VISIBLE && isShown
-        )
+    private fun updateRenderingVisibility(visible: Boolean) {
+        if (isRenderingVisible == visible) return
+        isRenderingVisible = visible
+        onRenderingVisibilityChanged?.invoke(visible)
+    }
+
+    private fun refreshRenderingVisibility(windowVisibility: Int = this.windowVisibility) {
+        updateRenderingVisibility(isAttachedToWindow && windowVisibility == VISIBLE && isShown)
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        notifyVisibility()
+        refreshRenderingVisibility()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        notifyVisibility()
+        refreshRenderingVisibility(visibility)
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        notifyVisibility()
+        refreshRenderingVisibility()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        onRenderingVisibilityChanged?.invoke(false)
+        updateRenderingVisibility(false)
     }
 }

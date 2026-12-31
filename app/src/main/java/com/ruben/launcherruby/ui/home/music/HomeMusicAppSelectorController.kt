@@ -7,6 +7,7 @@ import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
@@ -14,6 +15,8 @@ import com.ruben.launcherruby.ui.common.AppSelectionDialog
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
+import com.ruben.launcherruby.core.safety.DrivingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -35,6 +38,7 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     private var selectionJob: Job? = null
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onPause(owner: LifecycleOwner) = dismiss()
+        override fun onStop(owner: LifecycleOwner) = dismiss()
     }
 
     init {
@@ -48,7 +52,6 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
     fun showSelector(anchor: View) {
         dismiss()
         selectionJob = lifecycleScope.launch {
@@ -62,12 +65,8 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
                     Log.w(TAG, "No se pudieron consultar las apps de música", e)
                     return@launch
                 }
-                if (
-                    activity.isFinishing ||
-                    activity.isDestroyed ||
-                    !activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-                ) return@launch
-                showDialog(apps)
+                if (!canShowSelector(anchor)) return@launch
+                showDialog(apps, anchor)
             } finally {
                 if (selectionJob === coroutineContext[Job]) selectionJob = null
             }
@@ -86,13 +85,23 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
         activity.lifecycle.removeObserver(lifecycleObserver)
     }
 
-    private fun showDialog(apps: List<Pair<String, String>>) {
+    internal fun canShowSelector(anchor: View): Boolean {
+        if (activity.isFinishing || activity.isDestroyed || !anchor.isShown || anchor.windowToken == null) return false
+        if (DrivingActionSignals.currentState() == DrivingState.MOVING) return false
+        val state = activity.lifecycle.currentState
+        return state.isAtLeast(Lifecycle.State.RESUMED) ||
+            (freeformSelectorWidth() != null && state.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    private fun showDialog(apps: List<Pair<String, String>>, anchor: View) {
         selectorDialog = AppSelectionDialog.show(
             activity = activity,
             title = activity.getString(R.string.music_select_app),
             options = apps,
             freeformWidth = freeformSelectorWidth(),
-            onSelect = { _, packageName -> musicManager.abrirAppManualmente(packageName) },
+            onSelect = { _, packageName ->
+                if (canShowSelector(anchor)) musicManager.abrirAppManualmente(packageName)
+            },
             onDismiss = { dismissed -> if (selectorDialog === dismissed) selectorDialog = null }
         )
     }

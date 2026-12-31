@@ -301,6 +301,7 @@ class MusicManager(
     var onAutoResumeReady: ((String) -> Unit)? = null
     var onMusicAppOpening: ((String) -> Unit)? = null
     private var pendingAutoResumeReturnPackage: String? = null
+    private var explicitLaunchSource: Int? = null
     private val autoResumeController = MusicAutoResumeController(
         windowMs = AUTO_RESUME_LAUNCH_WINDOW_MS,
         retryIntervalMs = AUTO_RESUME_RETRY_INTERVAL_MS,
@@ -333,13 +334,17 @@ class MusicManager(
     private val nativeSourceCoordinator: MusicNativeSourceCoordinator = MusicNativeSourceCoordinator(
         scopeProvider = { scope },
         isCurrentGeneration = { it == lifecycleGeneration.get() },
+        sourceSnapshot = JancarMediaSourceClient.snapshot,
         isNativeRadioPackage = JancarAppCatalog::isNativeRadioPackage,
         onSourceChanged = { source ->
             if (JancarMediaSourceClient.isRadioSource(source)) {
                 autoResumeWaitController.clear()
                 if (!JancarAppCatalog.isNativeRadioPackage(pendingAutoResumeReturnPackage)) cancelAutoResumeReturn()
                 pauseStandardSession()
+            } else if (nativeSourceCoordinator.supersedesAutoResume(explicitLaunchSource, source)) {
+                cancelPendingAutoResume()
             }
+            if (source != explicitLaunchSource) explicitLaunchSource = null
             synchronized(publicationLock) {
                 synchronizePlaybackContext()
                 pendingProfileSelectionRefresh = false
@@ -364,6 +369,7 @@ class MusicManager(
             pauseStandardSession()
         },
         onPowerSessionInvalidated = {
+            explicitLaunchSource = null
             autoResumeWaitController.clear()
             pendingAutoResumeReturnPackage = null
         }
@@ -381,7 +387,8 @@ class MusicManager(
             JancarAppCatalog.launch(context, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
         },
         armAutoResume = ::markAutoResumeLaunch,
-        cancelAutoResume = ::cancelPendingAutoResume
+        cancelAutoResume = ::cancelPendingAutoResume,
+        onManualLaunch = { nativeSourceCoordinator.recordNativeRadioLaunch(it, SystemClock.elapsedRealtime()) }
     )
 
     var paquetePreferido: String?
@@ -463,13 +470,22 @@ class MusicManager(
         synchronized(publicationLock) {
             statePublisher.clear()
             stateBuilder.reset()
-            playbackSnapshotResolver.reset()
+            resetPlaybackSnapshot()
             optimisticPlaybackCoordinator.reset()
             metadataDiagnostics.clearLastEvent()
             albumArt.reset()
             oemAlbumArt.reset()
             invalidatePerfilCache()
             radioDetector.reset()
+        }
+    }
+
+    fun resumeRadioIfPaused() {
+        if (!esRadioActiva() || estaReproduciendo()) return
+        if (controladorActivo != null) {
+            optimisticPlaybackCoordinator.resumeOnly(transportController::togglePlayPause)
+        } else if (!_state.value.reproduciendo) {
+            getPaqueteActivo()?.let { seleccionarApp(it) }
         }
     }
 
@@ -518,17 +534,23 @@ class MusicManager(
         appLaunchCoordinator.launch(paquete, MusicAppLaunchMode.MANUAL_OPEN)
 
     private fun startAutoResumeIfAllowed(packageName: String, armAutoReturn: Boolean) {
-        if (nativeSourceCoordinator.automaticPlaybackBlocked(JancarAppCatalog.isNativeRadioPackage(packageName))) {
+        val nativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName)
+        val nowMs = SystemClock.elapsedRealtime()
+        if (!nativeRadio) nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
+        val launchSource = JancarMediaSourceClient.source.value.takeIf { armAutoReturn }
+        if (nativeSourceCoordinator.automaticPlaybackBlocked(nativeRadio) ||
+            (!nativeRadio && nativeSourceCoordinator.supersedesAutoResume(launchSource))) {
             cancelPendingAutoResume()
             return
         }
         if (nativeSourceCoordinator.powerSessionRevision() == null) return
         if (armAutoReturn) {
+            if (nativeSourceCoordinator.supersedesAutoResume(explicitLaunchSource)) autoResumeWaitController.clear()
             cancelAutoResumeReturn()
             pendingAutoResumeReturnPackage = packageName
         }
-        val nowMs = SystemClock.elapsedRealtime()
-        nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
+        explicitLaunchSource = launchSource
+        if (nativeRadio) nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
         val handledByRadioReturn = armAutoReturn && nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)
         if (!handledByRadioReturn && (armAutoReturn || !JancarAppCatalog.isNativeRadioPackage(packageName))) {
             val autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)
@@ -548,6 +570,7 @@ class MusicManager(
     }
 
     fun cancelPendingAutoResume() {
+        explicitLaunchSource = null
         autoResumeWaitController.clear()
         cancelAutoResumeReturn()
     }
@@ -563,7 +586,7 @@ class MusicManager(
         startAutoResumeIfAllowed(packageName, armAutoReturn = false)
 
     fun tryResumePackageInBackground(packageName: String): Boolean {
-        if (nativeSourceCoordinator.automaticPlaybackBlocked()) return false
+        if (nativeSourceCoordinator.automaticPlaybackBlocked() || nativeSourceCoordinator.supersedesAutoResume(null)) return false
         val powerRevision = nativeSourceCoordinator.powerSessionRevision() ?: return false
         val ctrl = controladorActivo ?: return false
         if (ctrl.packageName != packageName) return false
@@ -572,7 +595,8 @@ class MusicManager(
         val actions = sessionConnectionController.snapshot.playback?.actions ?: return false
         if (actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE) == 0L) return false
         return runCatching {
-            if (nativeSourceCoordinator.automaticPlaybackBlocked() || nativeSourceCoordinator.powerSessionRevision() != powerRevision) return false
+            if (nativeSourceCoordinator.automaticPlaybackBlocked() || nativeSourceCoordinator.supersedesAutoResume(null) ||
+                nativeSourceCoordinator.powerSessionRevision() != powerRevision) return false
             ctrl.transportControls.play()
             // play() no confirma reproducción; Home comprueba la sesión tras un plazo breve.
             true
@@ -654,6 +678,17 @@ class MusicManager(
         }
     }
 
+    private fun resetPlaybackSnapshot() {
+        playbackSnapshotResolver.reset()
+        updateCoalescer.cancelExpiry()
+    }
+
+    private fun resolvePlaybackSnapshot(input: MusicPlaybackSnapshotResolver.Input): MusicPlaybackSnapshotResolver.Snapshot {
+        val snapshot = playbackSnapshotResolver.resolve(input)
+        updateCoalescer.scheduleExpiry(scope, playbackSnapshotResolver.cachedBluetoothExpiry(snapshot), input.nowMs)
+        return snapshot
+    }
+
     private fun requestUpdate() { updateCoalescer.request() }
 
     private fun onSessionControllerChanged(nuevo: MediaController?) {
@@ -665,7 +700,7 @@ class MusicManager(
         nextTrackPublicationCache.clear()
         invalidatePerfilCache()
         stateBuilder.reset()
-        playbackSnapshotResolver.reset()
+        resetPlaybackSnapshot()
         radioDetector.reset()
 
         nuevo?.let(::rememberActiveSession)
@@ -726,7 +761,8 @@ class MusicManager(
     }
 
     private fun autoResumeSession(ctrl: MediaController?): MusicAutoResumeSession? {
-        if (nativeSourceCoordinator.automaticPlaybackBlocked()) return null
+        val launchSource = explicitLaunchSource
+        if (nativeSourceCoordinator.automaticPlaybackBlocked() || nativeSourceCoordinator.supersedesAutoResume(launchSource)) return null
         ctrl ?: return null
         val powerRevision = nativeSourceCoordinator.powerSessionRevision() ?: return null
         val isPlayingOrBuffering = isSesionActiva(ctrl)
@@ -741,7 +777,9 @@ class MusicManager(
             playAllowed = playAllowed,
             radioActive = esRadioActiva(),
             requestPlay = {
-                if (!nativeSourceCoordinator.automaticPlaybackBlocked() && nativeSourceCoordinator.powerSessionRevision() == powerRevision) ctrl.transportControls.play()
+                if (!nativeSourceCoordinator.automaticPlaybackBlocked() &&
+                    !nativeSourceCoordinator.supersedesAutoResume(launchSource) &&
+                    nativeSourceCoordinator.powerSessionRevision() == powerRevision) ctrl.transportControls.play()
             }
         )
     }
@@ -759,17 +797,20 @@ class MusicManager(
         return estado == PlaybackState.STATE_PLAYING || estado == PlaybackState.STATE_BUFFERING
     }
 
-    private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? =
-        synchronized(publicationLock) {
+    private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
+        val radioActive = JancarMediaSourceClient.isRadioActive
+        if (radioActive) controllers.forEach { if (it !== controladorActivo) pauseStandardSession(it) }
+        return synchronized(publicationLock) {
             selectionProfileId = preferredPackageProfileId
             sourceProfileResolver.selectSession(
                 controllers = controllers,
                 preferredPackage = paquetePreferido,
-                radioActiveNative = JancarMediaSourceClient.isRadioActive,
+                radioActiveNative = radioActive,
                 bluetoothActiveNative = isBluetoothSourceActive(),
                 isActive = ::isSesionActiva
             )
         }
+    }
 
     private fun localOemMetadata(controllerPackage: String?): JancarMediaSourceClient.MediaMetadataSnapshot? =
         JancarMediaSourceClient.metadata.value.takeIf {
@@ -795,7 +836,7 @@ class MusicManager(
         val ctrl = controladorActivo
         val localMetadata = localOemMetadata(ctrl?.packageName)
         if (localMetadata != null) {
-            playbackSnapshotResolver.reset()
+            resetPlaybackSnapshot()
             albumArt.reset()
             statePublisher.publish(generation,
                 OemLocalMusic.state(localMetadata, playbackContextRevision), OemLocalMusic.PACKAGE_NAME,
@@ -818,7 +859,7 @@ class MusicManager(
         }
         val sampledSource = JancarMediaSourceClient.source.value
         val btSnapshot = JancarBluetoothClient.snapshot.value
-        val snapshot = playbackSnapshotResolver.resolve(stateAssembler.sessionInput(
+        val snapshot = resolvePlaybackSnapshot(stateAssembler.sessionInput(
             metadata = meta,
             playback = playbackState,
             source = MediaSourceResolver.input(sampledSource, ctrl.packageName),
@@ -847,7 +888,7 @@ class MusicManager(
         synchronized(publicationLock) { albumArt.reset() }
         val active = activeSource()
         if (active.nativeRadio) {
-            playbackSnapshotResolver.reset()
+            resetPlaybackSnapshot()
             statePublisher.publishNoControllerFallback(
                 generation = generation,
                 state = stateAssembler.nativeRadioFallbackState(
@@ -863,7 +904,7 @@ class MusicManager(
         val bluetoothPreferred = JancarAppCatalog.isNativeBluetoothSourcePackage(paquetePreferido)
         if (bluetoothSourceActive || (bluetoothPreferred && btSnapshot.a2dpConnected == false)) {
             val bluetoothPackage = sourceProfileResolver.bluetoothPackage(paquetePreferido)
-            val snapshot = playbackSnapshotResolver.resolve(stateAssembler.bluetoothInput(
+            val snapshot = resolvePlaybackSnapshot(stateAssembler.bluetoothInput(
                 sourceActive = bluetoothSourceActive,
                 bluetooth = btSnapshot,
                 nowMs = SystemClock.elapsedRealtime()
@@ -875,7 +916,7 @@ class MusicManager(
             )
             return
         }
-        playbackSnapshotResolver.reset()
+        resetPlaybackSnapshot()
         val requestedPackage = paquetePreferido.orEmpty()
         val requestedSource = JancarMediaSourceClient.source.value
         val requestedContextRevision = playbackContextRevision

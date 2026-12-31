@@ -343,6 +343,32 @@ class HomeMediaCoordinatorTest {
         }
     }
 
+    @Test fun hidingMusicForCallDismissesOverlaysOnlyWhileHidden() {
+        val fixture = fixture()
+        val widget = View(RuntimeEnvironment.getApplication())
+        fixture.views.musicWidget = widget
+        val coordinator = HomeMediaCoordinator()
+        coordinator.attach(fixture.home)
+        val library = mockk<HomeSpotifyLibraryController>(relaxed = true)
+        val selector = mockk<HomeMusicAppSelectorController>(relaxed = true)
+        try {
+            setField(coordinator, "spotifyLibraryControllerRef", library)
+            setField(coordinator, "musicAppSelectorControllerRef", selector)
+            widget.visibility = View.GONE
+            coordinator.onMusicVisibilityChanged()
+            verify(exactly = 1) { library.onPause() }
+            verify(exactly = 1) { selector.dismiss() }
+
+            widget.visibility = View.VISIBLE
+            coordinator.onMusicVisibilityChanged()
+            verify(exactly = 1) { library.onPause() }
+            verify(exactly = 1) { selector.dismiss() }
+            verify(exactly = 0) { selector.destroy() }
+        } finally {
+            coordinator.detach()
+        }
+    }
+
     private fun controllerFields(coordinator: HomeMediaCoordinator) = coordinator.javaClass.declaredFields
         .filter { it.name.endsWith("ControllerRef") || it.name.endsWith("CoordinatorRef") || it.name == "spotifyLibraryModelRef" }
         .map { it.name }

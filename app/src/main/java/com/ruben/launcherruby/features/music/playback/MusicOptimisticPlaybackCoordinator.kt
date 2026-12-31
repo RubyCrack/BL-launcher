@@ -19,12 +19,21 @@ internal class MusicOptimisticPlaybackCoordinator(
     private var reproduciendoReal = false
     private var optimisticRollbackJob: Job? = null
 
-    fun togglePlayPause(dispatch: (() -> Boolean) -> Boolean) {
+    fun resumeOnly(dispatch: (() -> Boolean) -> Boolean) {
+        if (displayedPlaying()) return
+        requestPlayback(resumeOnly = true, dispatch)
+    }
+
+    fun togglePlayPause(dispatch: (() -> Boolean) -> Boolean) =
+        requestPlayback(resumeOnly = false, dispatch)
+
+    private fun requestPlayback(resumeOnly: Boolean, dispatch: (() -> Boolean) -> Boolean) {
         val now = nowMs()
         val dispatched = runCatching {
             dispatch {
                 synchronized(publicationLock) {
                     val displayed = displayedPlaying()
+                    if (resumeOnly && displayed) return@synchronized true
                     policy.onToggleRequested(displayed, now)
                     !displayed
                 }

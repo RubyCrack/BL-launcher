@@ -76,6 +76,22 @@ class HomeMusicBackdropStateTest {
     }
 
     @Test
+    fun visibleTrimClearsPreviousArtworkOnlyWhenCancellingItsReplacement() {
+        val state = HomeMusicBackdropState()
+        val artworkA = request(ArtworkIdentity(1, 1))
+        val artworkB = request(ArtworkIdentity(2, 1))
+        state.complete(state.begin(artworkA)!!)
+        state.trimMemory()
+        assertTrue(state.hasCurrent(artworkA))
+
+        val replacement = state.begin(artworkB)!!
+        state.trimMemory()
+        assertFalse(state.isShowing)
+        assertFalse(state.complete(replacement))
+        assertNotNull(state.begin(artworkB))
+    }
+
+    @Test
     fun replacementRequestKeepsPreviousIdentityUntilCompletion() {
         val state = HomeMusicBackdropState()
         val artworkA = request(ArtworkIdentity(1, 1))

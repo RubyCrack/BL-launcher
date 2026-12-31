@@ -117,6 +117,19 @@ class MusicNativeSourceCoordinatorTest {
         assertEquals(false, coordinator.automaticPlaybackBlocked())
     }
 
+    @Test fun nativeSwitchRetiresOlderRequestsButAllowsANewExplicitChoice() {
+        val source = MutableStateFlow(NO_MEDIA_SOURCE)
+        val coordinator = coordinator(RecordingCallbacks(), sourceState = source)
+        for (native in listOf(2, 4, 5, 7)) {
+            source.value = native
+            assertEquals(true, coordinator.supersedesAutoResume(null))
+            assertEquals(true, coordinator.supersedesAutoResume(NO_MEDIA_SOURCE))
+            assertEquals(false, coordinator.supersedesAutoResume(native))
+        }
+        source.value = 0
+        assertEquals(false, coordinator.supersedesAutoResume(null))
+    }
+
     @Test fun nativeRadioAutoReturnSurvivesTheFmSourceTransitionUntilFrequencyArrives() {
         val callbacks = RecordingCallbacks()
         val source = MutableStateFlow(NO_MEDIA_SOURCE)

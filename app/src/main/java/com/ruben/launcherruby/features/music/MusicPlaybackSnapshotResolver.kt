@@ -5,6 +5,7 @@ import com.ruben.launcherruby.features.music.policy.BluetoothMetadataContinuity
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.policy.PlaybackStatusResolver
+import com.ruben.launcherruby.features.music.policy.ResolvedTrackMetadata
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 
@@ -48,7 +49,12 @@ internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
 
     fun resolve(input: Input): Snapshot {
         val source = MediaSourceResolver.resolve(input.sourceInput)
-        val resolvedMetadata = bluetoothMetadata.resolve(
+        val resolvedMetadata = if (input.bluetoothConnected == false &&
+            (source == MediaSourceResolver.Source.NATIVE_BLUETOOTH || input.sourceInput.nativeBluetoothPackage)
+        ) {
+            bluetoothMetadata.reset()
+            ResolvedTrackMetadata()
+        } else bluetoothMetadata.resolve(
             bluetoothActive = source == MediaSourceResolver.Source.NATIVE_BLUETOOTH,
             mediaSession = input.mediaSessionMetadata,
             oem = input.oemBluetoothMetadata,
@@ -91,6 +97,9 @@ internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
             supportsSeek = input.transportActions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         )
     }
+
+    fun cachedBluetoothExpiry(snapshot: Snapshot): Long? =
+        bluetoothMetadata.expiresAtMs.takeIf { snapshot.metadataOrigin == MetadataOrigin.CACHE }
 
     fun reset() = bluetoothMetadata.reset()
 }

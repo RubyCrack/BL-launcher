@@ -202,14 +202,24 @@ class HomeAlbumArtController(
         latestPublication = publication
         currentPublicationToken = transition.token
         val usesRadioIcon = renderSignature.usesRadioIcon
-        val clearedVisible = (publication.artwork != null || usesRadioIcon) &&
+        val sourceChangedWithoutArtwork = publication.artwork == null && !usesRadioIcon &&
+            (
+                (visibleArtworkKey != null && key.isValid && visibleArtworkKey != key) ||
+                    visibleArtworkOwnership == HomeAlbumArtOwnership.RADIO
+                )
+        val clearedVisible = (publication.artwork != null || usesRadioIcon || sourceChangedWithoutArtwork) &&
             HomeAlbumArtTransitionPolicy.shouldClearVisible(
                 previousKey = visibleArtworkKey,
                 nextKey = key,
                 visibleOwnership = visibleArtworkOwnership,
                 nextUsesRadioIcon = usesRadioIcon
             )
-        if (clearedVisible) clearVisibleArtwork(clearBackdrop = usesRadioIcon, notifyVinyl = publication.artwork == null)
+        if (clearedVisible) {
+            clearVisibleArtwork(
+                clearBackdrop = usesRadioIcon || sourceChangedWithoutArtwork,
+                notifyVinyl = publication.artwork == null
+            )
+        }
 
         if (usesRadioIcon) {
             asyncCoordinator.cancelSnapshotRead()
@@ -234,7 +244,8 @@ class HomeAlbumArtController(
         }
         asyncCoordinator.cancelRadioIcon()
 
-        val startsNewHandoff = transition.keyChanged ||
+        val startsNewHandoff = transition.presentationDiscarded ||
+            transition.keyChanged ||
             transition.trackChanged ||
             transition.artworkPresenceChanged ||
             clearedVisible ||
@@ -431,7 +442,6 @@ class HomeAlbumArtController(
         blurResourceOwner.onUiHidden()
         if (!presentationLifecycle.allowsDecorativeWork) {
             paletteController.resetDynamicPalette()
-            suppressedArtworkAccentIdentity = null
             paletteController.clearArtworkThemeColors()
             onApplyCanvasMode()
         }
@@ -445,9 +455,12 @@ class HomeAlbumArtController(
             albumTransition.cancel()
             views.imgAlbum?.setImageDrawable(null)
             lastRenderedArtwork = null
+            hasVisibleAlbumArt = false
+            visibleArtworkKey = null
+            visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
+            handoffState.discardPresentation()
         }
         paletteController.resetDynamicPalette()
-        suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()
         if (presentationLifecycle.allowsDecorativeWork) onApplyTheme()
         onApplyCanvasMode()

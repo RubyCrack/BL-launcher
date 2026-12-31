@@ -153,6 +153,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private var isThermalGlowEnabled = true
+    private var thermalGlowAllowedByTemperature = true
 
     private val simRunnable: Runnable = Runnable {
         if (mode != Mode.SIMULATED || !isRenderingVisible()) {
@@ -239,9 +240,22 @@ class RadioWaveView @JvmOverloads constructor(
 
     fun setThermalGlow(enabled: Boolean) {
         if (isThermalGlowEnabled == enabled) return
+        val wasVisible = isThermalGlowEnabled && thermalGlowAllowedByTemperature
         isThermalGlowEnabled = enabled
-        updateShader()
-        invalidate()
+        if (wasVisible != (isThermalGlowEnabled && thermalGlowAllowedByTemperature)) {
+            updateShader()
+            invalidate()
+        }
+    }
+
+    internal fun setThermalGlowAllowedByTemperature(allowed: Boolean) {
+        if (thermalGlowAllowedByTemperature == allowed) return
+        val wasVisible = isThermalGlowEnabled && thermalGlowAllowedByTemperature
+        thermalGlowAllowedByTemperature = allowed
+        if (wasVisible != (isThermalGlowEnabled && thermalGlowAllowedByTemperature)) {
+            updateShader()
+            invalidate()
+        }
     }
 
     /** The owner re-evaluates wave eligibility when Android's animator scale changes. */
@@ -262,7 +276,7 @@ class RadioWaveView @JvmOverloads constructor(
         val h = height.toFloat()
         if (h <= 0f) return
 
-        if (isThermalGlowEnabled) {
+        if (isThermalGlowEnabled && thermalGlowAllowedByTemperature) {
             shaderColors[0] = THERMAL_TOP_COLOR
             shaderColors[1] = THERMAL_MID_COLOR
             shaderColors[2] = baseColor

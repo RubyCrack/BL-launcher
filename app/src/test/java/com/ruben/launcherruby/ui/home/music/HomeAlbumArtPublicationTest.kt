@@ -298,6 +298,98 @@ class HomeAlbumArtPublicationTest {
         assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
     }
 
+    @Test fun sourceSwitchToArtworklessTrackClearsPreviousCoverImmediately() {
+        val backdropBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        val backdropView = ImageView(RuntimeEnvironment.getApplication()).apply {
+            setImageBitmap(backdropBitmap)
+            visibility = android.view.View.VISIBLE
+        }
+        views.musicAlbumBackdrop = backdropView
+        try {
+            controller.onMusicPublication(
+                MusicArtworkPublication(
+                    source = MusicArtworkSource(
+                        packageName = "com.spotify.music",
+                        title = "Spotify Song",
+                        revision = 2L,
+                        profileId = "RUBEN"
+                    ),
+                    state = MusicManager.MusicState(
+                        titulo = "Spotify Song",
+                        playbackStatus = PlaybackStatus.PLAYING
+                    ),
+                    artwork = bitmap
+                )
+            )
+            assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+
+            controller.onMusicPublication(
+                MusicArtworkPublication(
+                    source = MusicArtworkSource(
+                        packageName = "com.jancar.bluetooth",
+                        title = "BT Track",
+                        revision = 3L,
+                        profileId = "RUBEN"
+                    ),
+                    state = MusicManager.MusicState(
+                        titulo = "BT Track",
+                        playbackStatus = PlaybackStatus.PLAYING
+                    ),
+                    artwork = null
+                )
+            )
+
+            org.junit.Assert.assertNull(views.imgAlbum!!.drawable)
+            assertEquals(HomeAlbumArtOwnership.NONE, field(controller, "visibleArtworkOwnership"))
+            org.junit.Assert.assertNull(backdropView.drawable)
+            assertEquals(android.view.View.GONE, backdropView.visibility)
+        } finally {
+            views.musicAlbumBackdrop = null
+            if (!backdropBitmap.isRecycled) backdropBitmap.recycle()
+        }
+    }
+
+    @Test fun radioToArtworklessMusicClearsVisibleRadioIconImmediately() {
+        controller.onMusicPublication(
+            MusicArtworkPublication(
+                source = MusicArtworkSource(
+                    packageName = "",
+                    title = "FM 98.5",
+                    revision = 2L,
+                    profileId = "RUBEN"
+                ),
+                state = MusicManager.MusicState(
+                    titulo = "FM 98.5",
+                    esRadio = true,
+                    playbackStatus = PlaybackStatus.PLAYING
+                ),
+                artwork = null
+            )
+        )
+        org.junit.Assert.assertNotNull(views.imgAlbum!!.drawable)
+        assertEquals(HomeAlbumArtOwnership.RADIO, field(controller, "visibleArtworkOwnership"))
+
+        controller.onMusicPublication(
+            MusicArtworkPublication(
+                source = MusicArtworkSource(
+                    packageName = "com.spotify.music",
+                    title = "Spotify Song",
+                    revision = 3L,
+                    profileId = "RUBEN"
+                ),
+                state = MusicManager.MusicState(
+                    titulo = "Spotify Song",
+                    esRadio = false,
+                    playbackStatus = PlaybackStatus.PLAYING
+                ),
+                artwork = null
+            )
+        )
+
+        org.junit.Assert.assertNull(views.imgAlbum!!.drawable)
+        assertEquals(HomeAlbumArtOwnership.NONE, field(controller, "visibleArtworkOwnership"))
+    }
+
     private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name)
         .apply { isAccessible = true }.get(owner)
 

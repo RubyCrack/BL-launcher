@@ -25,6 +25,14 @@ class MusicOptimisticPlaybackCoordinatorTest {
         assertEquals(listOf(false, true), f.emissions)
     }
 
+    @Test fun repeatedRadioSurfaceTapsNeverDispatchPauseWhilePlayIsPending() = Fixture().use { f ->
+        f.publish(false)
+        repeat(2) { f.coordinator.resumeOnly { target -> f.targets += target(); true } }
+        assertEquals(listOf(true), f.targets)
+        f.toggle()
+        assertEquals(listOf(true, false), f.targets)
+    }
+
     @Test fun rapidTogglesUseDisplayedStateAndReplaceThePendingTimer() = Fixture().use { f ->
         f.toggle()
         f.toggle()

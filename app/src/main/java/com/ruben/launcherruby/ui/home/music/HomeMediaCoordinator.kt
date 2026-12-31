@@ -202,8 +202,8 @@ internal class HomeMediaCoordinator {
                         host.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
                     }
                 }
-            } else if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) {
-                musicManager.togglePlayPause()
+            } else {
+                musicManager.resumeRadioIfPaused()
             }
         }
     }
@@ -227,6 +227,10 @@ internal class HomeMediaCoordinator {
     internal fun stopProgressIfBound() { musicProgressControllerRef?.detener() }
 
     fun onMusicVisibilityChanged() {
+        if (viewRefs?.musicWidget?.visibility == View.GONE) {
+            pauseLibrary()
+            musicAppSelectorControllerRef?.dismiss()
+        }
         albumArtControllerRef?.onBackdropHostVisibilityChanged()
         musicTextControllerRef?.onStop()
         musicStateCoordinatorRef?.currentState?.let { musicProgressControllerRef?.actualizarProgreso(it) }

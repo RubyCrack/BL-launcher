@@ -10,6 +10,15 @@ import org.junit.Test
  * El payload es un String identificador para verificar qué candidato gana.
  */
 class SessionSelectorTest {
+    @Test fun confirmedRadioFallsBackToFmWithoutCompatibleSessions() {
+        for (active in listOf(true, false)) {
+            val spotify = cand("spotify", active = active)
+            assertNull(select(listOf(spotify), preferred = "spotify", radioActiveNative = true))
+            assertEquals("proxy", select(listOf(spotify, cand("proxy", proxy = true)),
+                preferred = "spotify", radioActiveNative = true))
+        }
+    }
+
     @Test fun confirmedRadioWinsOverResidualPreferredSpotify() {
         val candidates = listOf(cand("spotify", active = true), cand("proxy", active = true, proxy = true))
         assertEquals("proxy", select(candidates, preferred = "spotify", radioActiveNative = true))
