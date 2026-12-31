@@ -9,6 +9,7 @@ import com.ruben.launcherruby.features.phone.CallCardMode
 import com.ruben.launcherruby.features.phone.CallCardState
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import io.mockk.mockk
@@ -45,7 +46,10 @@ class HomePhoneThemeRefreshTest {
             for (theme in listOf("Light", "Dark")) {
                 port.renderTheme(theme, HomeThemeApplyReason.REGULAR, false, false)
                 val colors = ThemeManager.getThemeColors(theme)
-                verify(atLeast = 1) { background.setColores(colors.primary, colors.secondary) }
+                io.mockk.verifyOrder {
+                    background.setMaxColorChannel(MusicPanelContrastPolicy.MAX_SURFACE_CHANNEL)
+                    background.setColores(colors.primary, colors.secondary)
+                }
                 assertEquals(View.VISIBLE, phone.visibility)
             }
             verify(exactly = 0) { background.reanudarAnimador() }

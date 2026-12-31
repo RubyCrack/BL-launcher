@@ -57,11 +57,11 @@ class JancarBluetoothClientTest {
         assertTrue(logs.contains("BT_CONNECT_STATUS status=${'$'}status namePresent=") && logs.contains("addrPresent="))
         assertTrue(logs.contains("BT_CALL_STATUS status=${'$'}status numberPresent=") && logs.contains("namePresent="))
         assertTrue(logs.contains("BT_MUSIC_ID3 titlePresent=") && logs.contains("durationMs="))
-        assertTrue(source.contains("BT_CALL_PREVIEW status=${'$'}{next.first} namePresent="))
         assertFalse(logs.contains(" addr=${'$'}{"))
         assertFalse(logs.contains(" number=${'$'}{"))
         assertFalse(logs.contains(" title=${'$'}{"))
-        assertFalse(source.contains("BT_CALL_PREVIEW status=${'$'}{next.first} name="))
+        assertFalse(source.contains("BT_CALL_PREVIEW"))
+        assertFalse(source.contains("previewCycleCallState"))
     }
 
     @Test fun serviceLifecycle_clearsAndSchedulesBoundedRecovery() {

@@ -363,6 +363,11 @@ class HomePhoneCardControllerTest {
             controller.onPause()
             assertFalse(requests.last())
 
+            states.value = CallCardState(CallCardMode.INCOMING, "Caller", "")
+            assertEquals(android.view.View.VISIBLE, phoneVis)
+            assertEquals(android.view.View.GONE, musicVis)
+            assertFalse(requests.last())
+
             states.value = active()
             assertEquals(android.view.View.VISIBLE, phoneVis)
             assertEquals(android.view.View.GONE, musicVis)

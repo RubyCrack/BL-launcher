@@ -40,6 +40,7 @@ class CallCardStateTest {
         assertEquals(CallCardMode.INCOMING, state.mode)
         assertEquals("Mamá", state.primary)
         assertEquals("+34600111222", state.secondary)
+        assertEquals(false, state.primaryIsNumber)
     }
 
     @Test fun threeIncoming_tambienEsEntrante() {
@@ -52,6 +53,7 @@ class CallCardStateTest {
         assertEquals(CallCardMode.INCOMING, state.mode)
         assertEquals("+34600111222", state.primary)
         assertEquals("", state.secondary)
+        assertEquals(true, state.primaryIsNumber)
     }
 
     @Test fun incoming_sinNombreNiNumero_muestraDesconocido() {
@@ -59,6 +61,7 @@ class CallCardStateTest {
         assertEquals(CallCardMode.INCOMING, state.mode)
         assertEquals("Número desconocido", state.primary)
         assertEquals("", state.secondary)
+        assertEquals(false, state.primaryIsNumber)
     }
 
     @Test fun outgoing_esLlamadaSaliente() {
@@ -95,5 +98,6 @@ class CallCardStateTest {
         val state = CallCardState.from(status = 1, number = "+34600111222", name = " +34600111222 ")
         assertEquals("+34600111222", state.primary)
         assertEquals("", state.secondary)
+        assertEquals(true, state.primaryIsNumber)
     }
 }

@@ -29,7 +29,8 @@ enum class CallCardMode {
 data class CallCardState(
     val mode: CallCardMode,
     val primary: String,
-    val secondary: String
+    val secondary: String,
+    val primaryIsNumber: Boolean = false
 ) {
     val visible: Boolean get() = mode != CallCardMode.HIDDEN
 
@@ -59,7 +60,7 @@ data class CallCardState(
             val cleanNumber = number.trim()
             val primary = cleanName.ifEmpty { cleanNumber }.ifEmpty { "Número desconocido" }
             val secondary = if (cleanName.isNotEmpty() && cleanName != cleanNumber) cleanNumber else ""
-            return CallCardState(mode, primary, secondary)
+            return CallCardState(mode, primary, secondary, primaryIsNumber = cleanNumber.isNotEmpty() && primary == cleanNumber)
         }
     }
 }

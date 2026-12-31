@@ -1,12 +1,15 @@
 package com.ruben.launcherruby.ui.home
 
+import android.text.TextUtils
 import android.view.View
 import android.widget.TextView
+import androidx.core.view.doOnPreDraw
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.phone.CallCardMode
 import com.ruben.launcherruby.features.phone.CallCardState
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -17,7 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Gobierna la phone card del modo "card": cuando el servicio BT del OEM reporta una llamada,
+ * Gobierna la phone card de Card y Classic: cuando el servicio BT del OEM reporta una llamada,
  * oculta el music widget y muestra la card con nombre/numero/estado. Al colgar, revierte.
  *
  * Fase A — informativa: NO ofrece contestar/colgar (eso es control y exige validacion en la
@@ -26,8 +29,7 @@ import kotlinx.coroutines.launch
  * Fondo: misma logica que la musica (ThemeManager + AnimatedGradientView) pero SIN el tinte
  * por portada (canvasMode), porque en una llamada no hay caratula.
  *
- * Solo el modo "card" tiene phoneWidget; en el resto phoneWidgetProvider() devuelve null y
- * render() es un no-op seguro.
+ * En los layouts sin phoneWidget, render() es un no-op seguro.
  */
 class HomePhoneCardController(
     private val phoneWidgetProvider: () -> View?,
@@ -42,9 +44,9 @@ class HomePhoneCardController(
     private val motionSuppressedBySpeedProvider: () -> Boolean,
     private val onVisibilityChanged: () -> Unit = {},
     private val callStates: () -> Flow<CallCardState> = {
-        JancarBluetoothClient.snapshot.map {
+        HomePhoneCallPreview.overlay(JancarBluetoothClient.snapshot.map {
             CallCardState.from(it.callStatus, it.callNumber, it.callName)
-        }
+        })
     },
     private val setBackgroundAnimation: (Boolean) -> Unit = { shouldAnimate ->
         animatedBgProvider()?.let { background ->
@@ -170,6 +172,7 @@ class HomePhoneCardController(
 
         if (!state.visible) {
             phone.visibility = View.GONE
+            statusProvider()?.let { if (it.text.isNotEmpty()) it.text = "" }
             setBackgroundAnimation(false)
             onVisibilityChanged()
             if (musicChanged) onMusicVisibilityChanged()
@@ -178,28 +181,52 @@ class HomePhoneCardController(
 
         // Hay llamada: la card sustituye a la musica.
 
-        statusProvider()?.text = when (state.mode) {
-            CallCardMode.INCOMING -> "Llamada entrante"
-            CallCardMode.OUTGOING -> "Llamando…"
-            CallCardMode.ACTIVE   -> "En llamada"
-            CallCardMode.HIDDEN   -> ""
+        primaryProvider()?.apply {
+            ellipsize = if (state.primaryIsNumber) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
+            textDirection = if (state.primaryIsNumber) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_FIRST_STRONG
+            if (!TextUtils.equals(text, state.primary)) text = state.primary
         }
-        primaryProvider()?.text = state.primary
         secondaryProvider()?.apply {
-            text = state.secondary
+            if (!TextUtils.equals(text, state.secondary)) text = state.secondary
             visibility = if (state.secondary.isBlank()) View.GONE else View.VISIBLE
         }
 
         // Fondo temático identico al de la musica, sin tinte de portada (no canvasMode).
         animatedBgProvider()?.let { bg ->
             val colors = ThemeManager.getThemeColors(themeNameProvider())
+            bg.setMaxColorChannel(MusicPanelContrastPolicy.MAX_SURFACE_CHANNEL)
             bg.setColores(colors.primary, colors.secondary)
             applyBackgroundMotion()
         }
 
         phone.visibility = View.VISIBLE
         onVisibilityChanged()
+        renderStatus(phone, state.mode)
         if (musicChanged) onMusicVisibilityChanged()
+    }
+
+    private fun renderStatus(phone: View, mode: CallCardMode) {
+        val status = statusProvider() ?: return
+        val label = when (mode) {
+            CallCardMode.INCOMING -> "Llamada entrante"
+            CallCardMode.OUTGOING -> "Llamando…"
+            CallCardMode.ACTIVE   -> "En llamada"
+            CallCardMode.HIDDEN   -> ""
+        }
+        if (TextUtils.equals(status.text, label)) return
+        if (!phone.isAttachedToWindow) {
+            status.text = label
+            return
+        }
+        // The live region needs bounds, even if only the status text changed.
+        phone.doOnPreDraw {
+            if (collectionActive && lastState.mode == mode && it.isShown && isHostAlive() &&
+                !TextUtils.equals(status.text, label)
+            ) {
+                status.text = label
+            }
+        }
+        phone.invalidate()
     }
 
     private fun isCurrentSession(session: Long): Boolean =

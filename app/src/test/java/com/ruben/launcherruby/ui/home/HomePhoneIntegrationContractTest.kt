@@ -24,10 +24,19 @@ class HomePhoneIntegrationContractTest {
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"))
     }
 
-    @Test fun presentationPauseStopsPhoneAfterBackground() {
-        JavapBytecode.assertInOrder(method("private final void pauseHomePresentation(boolean);"),
+    @Test fun visibleMultiWindowPausesMotionAndOnlyStopEndsPhoneCollection() {
+        val pause = method("protected void onPause();")
+        val presentation = method("private final void pauseHomePresentation(boolean);")
+        assertTrue(pause.contains("pauseHomePresentation:"))
+        assertTrue(!pause.contains("HomePhoneCardController.stop:"))
+        assertTrue(!presentation.contains("HomePhoneCardController.stop:"))
+        JavapBytecode.assertInOrder(presentation,
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
-            JavapBytecode.invocation("HomePhoneCardController.stop:"))
+            JavapBytecode.invocation("HomePhoneCardController.onPause:"))
+        JavapBytecode.assertInOrder(method("protected void onStop();"),
+            JavapBytecode.invocation("pauseHomePresentation:"),
+            JavapBytecode.invocation("HomePhoneCardController.stop:"),
+            JavapBytecode.invocation("AppCompatActivity.onStop:"))
     }
 
     @Test fun destroyIsTerminalBeforeOtherOwnerCallbacks() {
@@ -59,6 +68,7 @@ class HomePhoneIntegrationContractTest {
             "private final void render(com.ruben.launcherruby.features.phone.CallCardState);")
         JavapBytecode.assertInOrder(render,
             JavapBytecode.invocation("ThemeManager.getThemeColors:"),
+            JavapBytecode.invocation("AnimatedGradientView.setMaxColorChannel:"),
             JavapBytecode.invocation("AnimatedGradientView.setColores:"),
             JavapBytecode.invocation("applyBackgroundMotion:"))
     }

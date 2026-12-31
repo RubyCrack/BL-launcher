@@ -10,32 +10,33 @@
     <com.ruben.launcherruby.ui.views.AnimatedGradientView
         android:id="@+id/phoneAnimatedBackground"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:alpha="0.72" />
+        android:layout_height="match_parent" />
     <ImageView
         android:id="@+id/imgPhoneIcon"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
         android:layout_gravity="start|center_vertical"
-        android:layout_marginStart="22dp"
-        android:contentDescription="Llamada"
-        android:padding="14dp"
+        android:layout_marginStart="16dp"
+        android:importantForAccessibility="no"
+        android:padding="10dp"
         android:src="@drawable/ic_telefono"
         app:tint="@color/classic_text_primary" />
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
-        android:layout_marginStart="112dp"
-        android:layout_marginEnd="18dp"
+        android:layout_marginStart="84dp"
+        android:layout_marginEnd="14dp"
         android:orientation="vertical">
         <TextView
             android:id="@+id/txtPhoneStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Llamada"
+            android:accessibilityLiveRegion="polite"
+            android:maxLines="1"
             android:textColor="@color/classic_accent"
-            android:textSize="14sp" />
+            android:textSize="14sp"
+            tools:text="Llamada entrante" />
         <TextView
             android:id="@+id/txtPhonePrimary"
             android:layout_width="match_parent"
@@ -50,7 +51,10 @@
             android:id="@+id/txtPhoneSecondary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="middle"
+            android:maxLines="1"
             android:textColor="@color/classic_text_secondary"
+            android:textDirection="ltr"
             android:textSize="14sp"
             tools:text="+34 600 000 000" />
     </LinearLayout>
