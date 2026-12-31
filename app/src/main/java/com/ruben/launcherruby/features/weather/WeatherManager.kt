@@ -26,7 +26,7 @@ class WeatherManager internal constructor(
     private val profilePrefs: ProfilePrefsManager,
     private val ioDispatcher: CoroutineDispatcher,
     private val mainDispatcher: CoroutineDispatcher,
-    private val apiClient: WeatherApiClient,
+    private val apiClient: Lazy<WeatherApiClient>,
     cityResolver: WeatherCityResolver?,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val elapsedNowMs: () -> Long = android.os.SystemClock::elapsedRealtime,
@@ -42,7 +42,7 @@ class WeatherManager internal constructor(
         profilePrefs: ProfilePrefsManager,
         ioDispatcher: CoroutineDispatcher = DispatcherProvider.network,
         mainDispatcher: CoroutineDispatcher = DispatcherProvider.mainImmediate
-    ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, WeatherApiClient(), null)
+    ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, lazy { WeatherApiClient() }, null)
 
 
     // El estado se publica EXCLUSIVAMENTE por [state] (StateFlow). El antiguo WeatherListener era
@@ -533,7 +533,7 @@ class WeatherManager internal constructor(
             }) return
 
         // La lectura se obtiene antes de geocodificar; un fallo de red evita esa consulta.
-        val rawData = apiClient.fetch(lat, lon).getOrThrow()
+        val rawData = apiClient.value.fetch(lat, lon).getOrThrow()
         requestContext.ensureActive()
         ensureCurrentSession()
 

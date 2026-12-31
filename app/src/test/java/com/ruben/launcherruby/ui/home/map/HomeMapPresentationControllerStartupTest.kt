@@ -12,6 +12,8 @@ import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -19,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -105,7 +108,7 @@ class HomeMapPresentationControllerStartupTest {
     }
 
     @Test
-    fun resumePresentationInitializesPendingMapAndResolvesShieldAndTimeout() {
+    fun resumePresentationRechecksReverseAndPowerBeforeReactivatingMap() {
         val context = RuntimeEnvironment.getApplication()
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val home = mockk<HomeActivity>(relaxed = true) {
@@ -125,7 +128,13 @@ class HomeMapPresentationControllerStartupTest {
         val controller = HomeMapPresentationController {
             MapDiagnostics.Environment(true, true, "OK", true)
         }
+        @Suppress("UNCHECKED_CAST")
+        val mcu = JancarMcuEventMonitor.javaClass.getDeclaredField("_state")
+            .apply { isAccessible = true }.get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        val originalMcu = mcu.value
+        val forward = originalMcu.copy(powerAwake = true, reverseActive = false)
         try {
+            mcu.value = forward
             controller.attach(
                 activity = home,
                 root = root,
@@ -159,9 +168,32 @@ class HomeMapPresentationControllerStartupTest {
             assertNotNull(timeoutField.get(controller))
             controller.pauseTransientWork()
             assertNull(timeoutField.get(controller))
+
+            // The caller was already allowed to resume when it sampled forward gear.
+            mcu.value = forward.copy(reverseActive = true)
+            controller.resumePresentation()
+            verify(exactly = 0) { mockManager.reanudar() }
+            verify(exactly = 0) { mockManager.expireLocation() }
+            assertNull(timeoutField.get(controller))
+
+            mcu.value = forward
             controller.resumePresentation()
             assertNotNull(timeoutField.get(controller))
-            verify { mockManager.reanudar() }
+            verify(exactly = 1) { mockManager.reanudar() }
+            verify(exactly = 1) { mockManager.expireLocation() }
+
+            controller.pauseTransientWork()
+            mcu.value = JancarMcuEventMonitor.applyPowerSignal(forward.copy(reverseActive = true), false)
+            mcu.value = mcu.value.copy(reverseActive = false)
+            controller.resumePresentation()
+            verify(exactly = 1) { mockManager.reanudar() }
+            verify(exactly = 1) { mockManager.expireLocation() }
+            assertNull(timeoutField.get(controller))
+
+            mcu.value = JancarMcuEventMonitor.applyPowerSignal(mcu.value, true)
+            controller.resumePresentation()
+            assertNotNull(timeoutField.get(controller))
+            verify(exactly = 2) { mockManager.reanudar() }
 
             // Pause after map load completed hides an in-flight fade shield instead of leaving it stuck.
             controller.onMapLoaded()
@@ -170,6 +202,7 @@ class HomeMapPresentationControllerStartupTest {
             controller.pauseTransientWork()
             assertEquals(View.GONE, shield.visibility)
         } finally {
+            mcu.value = originalMcu
             controller.detach()
             testScope.cancel()
         }

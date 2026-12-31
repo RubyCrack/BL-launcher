@@ -28,7 +28,7 @@ internal class AndroidWeatherGeocoder internal constructor(
         currentGps: () -> WeatherLocationPolicy.Coordinates?
     ) : this(
         platformLookup = platformLookup(context.applicationContext),
-        webLookup = WeatherWebGeocoder()::resolve,
+        webLookup = { latitude, longitude -> webGeocoder.resolve(latitude, longitude) },
         currentGps = currentGps,
         platformAvailable = Geocoder::isPresent,
         gpsRevision = gpsRevision
@@ -88,6 +88,7 @@ internal class AndroidWeatherGeocoder internal constructor(
 
     private companion object {
         val executor = IsolatedBlockingCallExecutor("WeatherGeocoder")
+        val webGeocoder by lazy { WeatherWebGeocoder() }
         const val TAG = "WeatherManager"
         const val PLATFORM_TIMEOUT_COOLDOWN_MS = 600_000L
         fun platformLookup(context: Context): (Double, Double) -> String? = { latitude, longitude ->

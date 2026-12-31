@@ -1,28 +1,44 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
+import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.location.Location
 import android.location.LocationManager
+import android.os.SystemClock
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.ui.home.map.FusionTickerScheduler
+import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.TelemetryUiState
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -124,6 +140,82 @@ class HomeTelemetryCoordinatorTest {
         coordinator.startSensors()
         assertNull(field(coordinator, "locationController"))
         coordinator.detach()
+    }
+
+    @Test fun accOffRejectsQueuedGpsBeforeCleanupAndAcceptsFreshSpeedAfterWake() = runTest {
+        verifyGpsPowerTransition(deliverOffBeforeWake = true)
+    }
+
+    @Test fun conflatedOffOnRejectsQueuedGpsAndReplacesTheListener() = runTest {
+        verifyGpsPowerTransition(deliverOffBeforeWake = false)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.verifyGpsPowerTransition(deliverOffBeforeWake: Boolean) {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val locations = shadowOf(context.getSystemService(LocationManager::class.java))
+        locations.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { profilePrefs } returns ProfilePrefsManager(context)
+        }
+        @Suppress("UNCHECKED_CAST")
+        val power = field(JancarMcuEventMonitor, "_state") as MutableStateFlow<McuState>
+        @Suppress("UNCHECKED_CAST")
+        val health = field(LauncherEventBus, "_health") as MutableStateFlow<LauncherEventBus.HealthState>
+        val savedPower = power.value
+        val savedHealth = health.value
+        val savedDrivingGps = field(DrivingActionSignals, "gps")
+        val speeds = mutableListOf<Int?>()
+        val controller = HomeLocationStatusController(
+            context, context.getSharedPreferences("gps-power-transition", Context.MODE_PRIVATE),
+            { false }, { speeds += it }, {}, {}, {}, {},
+            registerGnss = { _, _, _ -> false }, sendAgpsCommand = { _, _ -> }
+        )
+        fun fix(speedMps: Float): Location {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            return Location(LocationManager.GPS_PROVIDER).apply {
+                speed = speedMps
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            }
+        }
+        power.value = McuState()
+        health.value = savedHealth.copy(lastGpsFixAtMs = 0L)
+        val coordinator = HomeTelemetryCoordinator()
+        try {
+            coordinator.attach(home)
+            setField(coordinator, "locationController", controller)
+            coordinator.observeMcu(backgroundScope)
+            runCurrent()
+            coordinator.startSensors()
+            val retired = locations.getLocationUpdateListeners(LocationManager.GPS_PROVIDER).single()
+            retired.onLocationChanged(fix(10f))
+            assertEquals(36, speeds.last())
+            val acceptedHealth = health.value
+
+            power.value = JancarMcuEventMonitor.applyPowerSignal(power.value, false)
+            if (!deliverOffBeforeWake) power.value = JancarMcuEventMonitor.applyPowerSignal(power.value, true)
+            retired.onLocationChanged(fix(20f))
+            assertEquals("A queued callback must not publish after the power boundary", 36, speeds.last())
+            assertEquals(acceptedHealth, health.value)
+            runCurrent()
+            assertNull(speeds.last())
+            if (deliverOffBeforeWake) {
+                power.value = JancarMcuEventMonitor.applyPowerSignal(power.value, true)
+                runCurrent()
+            }
+
+            val restarted = locations.getLocationUpdateListeners(LocationManager.GPS_PROVIDER).single { it !== retired }
+            retired.onLocationChanged(fix(20f))
+            assertNull(speeds.last())
+            restarted.onLocationChanged(fix(15f))
+            assertEquals(54, speeds.last())
+        } finally {
+            coordinator.detach()
+            health.value = savedHealth
+            power.value = savedPower
+            setField(DrivingActionSignals, "gps", savedDrivingGps)
+        }
     }
 
     @Test fun attachIsLazyAndRejectsReplacingTheHost() {
@@ -417,7 +509,7 @@ class HomeTelemetryCoordinatorTest {
     private fun field(target: Any, name: String): Any? =
         target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target)
 
-    private fun setField(target: Any, name: String, value: Any) =
+    private fun setField(target: Any, name: String, value: Any?) =
         target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
 
     private companion object {

@@ -586,7 +586,7 @@ class WeatherGpsAdmissionTest {
 
         fun newManager(resolver: WeatherCityResolver = WeatherCityResolver(resolveCity)) =
             WeatherManager(context, profile, dispatcher, mainDispatcher,
-            WeatherApiClient(factory), resolver, { now }, { elapsed }, networkAvailable = {
+            lazy { WeatherApiClient(factory) }, resolver, { now }, { elapsed }, networkAvailable = {
                 networkChecks++
                 val duringCheck = onNetworkCheck
                 onNetworkCheck = null

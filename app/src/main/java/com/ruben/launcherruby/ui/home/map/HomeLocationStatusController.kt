@@ -123,7 +123,8 @@ class HomeLocationStatusController(
     private var gpsFixExpiryRunnable: Runnable? = null
     private var lastGnssSignal = GnssSignalSnapshot()
     private var lastHomeGpsStatus = HomeGpsStatus.INACTIVE
-    private var lastAgpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
+    private var gpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
+    private var lastAgpsPowerRevision = gpsPowerRevision
     private var agpsNeedsRefresh = false
 
     internal val gnssQuality: GnssFixQuality? get() = lastGnssSignal.quality
@@ -172,6 +173,7 @@ class HomeLocationStatusController(
             return
         }
         locationManager = manager
+        gpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
         gpsSessionActive = true
         registerProviderChangeReceiver()
         refreshLocationProvider()
@@ -187,13 +189,12 @@ class HomeLocationStatusController(
     @SuppressLint("MissingPermission")
     private fun inyectarAyudaAGpsSiArranqueFrio(manager: LocationManager, provider: String) {
         if (provider != LocationManager.GPS_PROVIDER) return
-        val powerRevision = JancarMcuEventMonitor.state.value.powerRevision
-        val powerWokeSinceLastCheck = powerRevision != lastAgpsPowerRevision
+        val powerWokeSinceLastCheck = gpsPowerRevision != lastAgpsPowerRevision
         if (LauncherEventBus.health.value.lastGpsFixAtMs != 0L &&
             !agpsNeedsRefresh &&
             !powerWokeSinceLastCheck
         ) return
-        lastAgpsPowerRevision = powerRevision
+        lastAgpsPowerRevision = gpsPowerRevision
         agpsNeedsRefresh = false
         agpsJob?.cancel()
         val sendCommand = sendAgpsCommand
@@ -464,7 +465,7 @@ class HomeLocationStatusController(
     private fun onFreshLocationFix(sampledAtMs: Long) {
         locationManager?.let(::stopNetworkFallback)
         agpsNeedsRefresh = false
-        lastAgpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
+        lastAgpsPowerRevision = gpsPowerRevision
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
         val remainingMs = (GPS_FIX_RECENT_MS - (SystemClock.elapsedRealtime() - sampledAtMs)).coerceAtLeast(0L)
         scheduleFixExpiry(remainingMs)
@@ -521,6 +522,9 @@ class HomeLocationStatusController(
             if (!active) return
             val controller = controllerRef.get() ?: return
             if (controller.isActivityDestroyed()) return
+            // MCU power changes reach its StateFlow before Home can retire this listener.
+            val power = JancarMcuEventMonitor.state.value
+            if (!power.powerAwake || power.powerRevision != controller.gpsPowerRevision) return
 
             // Fase 0: este es el callback crudo de Android, ANTES del coalescing
             // (gpsUpdatePending) y del filtro de accuracy de MapManager → mide todas

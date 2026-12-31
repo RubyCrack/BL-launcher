@@ -238,7 +238,7 @@ class WeatherCityPublicationTest {
                 .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
         }.build()
         val manager = WeatherManager(context, profile, ioDispatcher, mainDispatcher,
-            WeatherApiClient(client), cityResolverOverride ?: WeatherCityResolver { _, _ ->
+            lazy { WeatherApiClient(client) }, cityResolverOverride ?: WeatherCityResolver { _, _ ->
                 geocoderEntered.complete(Unit)
                 try { city.await() } finally { geocoderExited.complete(Unit) }
             }, networkAvailable = { true })

@@ -89,6 +89,7 @@ class WeatherNetworkResilienceTest {
             f.online = false
             f.manager.pedir(40.0, -3.0, true); runCurrent()
             assertTrue(f.calls.isEmpty())
+            assertFalse(f.apiClient.isInitialized())
             assertEquals(20, f.manager.state.value.tempCelsius)
             assertTrue(f.manager.state.value.stale)
             assertTrue(f.manager.state.value.fromCache)
@@ -222,7 +223,7 @@ class WeatherNetworkResilienceTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val rebooted = WeatherManager(
                 f.appContext, f.profilePrefs, dispatcher, dispatcher,
-                WeatherApiClient(f.managerFactoryForTest()), WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
+                lazy { WeatherApiClient(f.managerFactoryForTest()) }, WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
                 { f.wall }, { f.elapsed }, networkAvailable = { true }
             )
             try {
@@ -289,6 +290,7 @@ class WeatherNetworkResilienceTest {
         private val network = mockk<Network>()
         private val capabilities = mockk<NetworkCapabilities>()
         private val factory = mockk<Call.Factory>()
+        val apiClient = lazy { WeatherApiClient(factory) }
         fun managerFactoryForTest(): Call.Factory = factory
         private val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext(): Context = this
@@ -329,7 +331,7 @@ class WeatherNetworkResilienceTest {
             }
             val dispatcher = StandardTestDispatcher(test.testScheduler)
             manager = WeatherManager(context, profilePrefs, dispatcher, dispatcher,
-                WeatherApiClient(factory), WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
+                apiClient, WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
                 { wall }, { elapsed }, retryJitterMs = { 0L })
         }
         fun response(request: Request) = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)

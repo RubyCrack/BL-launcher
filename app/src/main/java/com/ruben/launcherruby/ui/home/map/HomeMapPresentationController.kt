@@ -450,6 +450,7 @@ class HomeMapPresentationController(
     fun resumeIfVisible(owner: HomeActivity, reverseActive: Boolean) {
         if (manager != null &&
             owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            owner.mediaCoordinator.hostResumed &&
             root?.findViewById<View>(R.id.mapView)?.isShown == true &&
             !reverseActive
         ) {
@@ -464,6 +465,9 @@ class HomeMapPresentationController(
             return
         }
         if (activity == null) return
+        // The OEM receiver can publish a new state after the caller checked its snapshot.
+        val mcu = JancarMcuEventMonitor.state.value
+        if (!mcu.powerAwake || mcu.reverseActive) return
         if (freshRealPosition() == null) expirePosition()
         manager?.reanudar()
         resumeActivePresentation()
