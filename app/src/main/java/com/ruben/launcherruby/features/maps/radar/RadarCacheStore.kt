@@ -263,7 +263,8 @@ internal class RadarCacheStore(
         val length = file.length()
         if (!file.isFile || length <= 0L || length > MAX_CACHE_FILE_BYTES) return null
         return runCatching {
-            val text = file.inputStream().bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            // Report malformed UTF-8 so a damaged primary cannot displace a valid backup.
+            val text = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8).use { it.readText() }
             RadarCacheJson.decode(text)
         }.getOrNull()
     }
@@ -507,7 +508,7 @@ internal class RadarCacheStore(
                         }
                         "title" -> {
                             check(title == null)
-                            title = readString().also { check(it.length <= MAX_TITLE_CHARS) }
+                            title = readString(MAX_TITLE_CHARS)
                         }
                         else -> skipValue()
                     }
@@ -564,21 +565,25 @@ internal class RadarCacheStore(
                 return input.substring(start, index)
             }
 
-            private fun readString(): String {
+            private fun readString(limit: Int = Int.MAX_VALUE): String {
                 skipWhitespace()
                 expectRaw('"')
-                return buildString {
-                    while (index < input.length) {
-                        val character = input[index++]
-                        when {
-                            character == '"' -> return@buildString
-                            character == '\\' -> append(readEscape())
-                            character.code < 0x20 -> error("Control character")
-                            else -> append(character)
+                val start = index
+                var decoded: StringBuilder? = null
+                while (index < input.length) {
+                    val character = input[index++]
+                    if (character == '"') return decoded?.toString() ?: input.substring(start, index - 1)
+                    check((decoded?.length ?: (index - start - 1)) < limit)
+                    when {
+                        character == '\\' -> {
+                            if (decoded == null) decoded = StringBuilder().append(input, start, index - 1)
+                            decoded.append(readEscape())
                         }
+                        character.code < 0x20 -> error("Control character")
+                        else -> decoded?.append(character)
                     }
-                    error("Unterminated string")
                 }
+                error("Unterminated string")
             }
 
             private fun skipValue(depth: Int = 0) {

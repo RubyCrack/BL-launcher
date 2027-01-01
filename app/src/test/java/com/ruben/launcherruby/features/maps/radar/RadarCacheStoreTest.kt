@@ -256,6 +256,8 @@ class RadarCacheStoreTest {
             valid.replace(zone, List(5) { zone }.joinToString(",")),
             valid.replace("[]", "[${List(2_001) { record }.joinToString(",")}]"),
             valid.replace("[]", "[$record,]"),
+            valid.replace("[]", "[$record]").replace("Radar", "a".repeat(257)),
+            valid.replace("[]", "[$record]").replace("Radar", "\\n".repeat(257)),
             valid.replace("[]", "[$record"),
             valid.dropLast(2) + ",]}",
             valid.dropLast(1)
@@ -304,6 +306,30 @@ class RadarCacheStoreTest {
         assertEquals(7L, requireNotNull(hit).zone.records.single().id)
         assertTrue(primary.isFile)
         assertFalse(temporary.exists())
+    }
+
+    @Test
+    fun invalidUtf8InTitleRestoresValidBackupInsteadOfPublishingReplacementText() {
+        assertTrue(store.put(zone(latitude = 1.0, id = 8L)))
+        val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
+        val recovery = File(directory, RadarCacheStore.RECOVERY_FILE_NAME)
+        primary.copyTo(recovery)
+        val bytes = primary.readBytes()
+        bytes[bytes.indexOf('R'.code.toByte())] = 0xff.toByte()
+        primary.writeBytes(bytes)
+
+        assertEquals("Radar 8", store.findNearest(1.0, 0.0, NOW_MS)?.zone?.records?.single()?.title)
+        assertFalse(recovery.exists())
+        assertEquals("Radar 8", RadarCacheStore(directory).findNearest(1.0, 0.0, NOW_MS)?.zone?.records?.single()?.title)
+    }
+
+    @Test
+    fun escapedAndPlainTitlesRoundTripAtDecodedLengthLimit() {
+        val base = zone(1.0, 8L)
+        val titles = listOf("", "Señal 🚗", "A".repeat(256), "Á\"\\\n\u0001🚗".padEnd(256, 'x'))
+        val records = titles.mapIndexed { i, title -> base.records.single().copy(id = i.toLong(), title = title) }
+        assertTrue(store.put(base.copy(records = records)))
+        assertEquals(records, store.findNearest(1.0, 0.0, NOW_MS)?.zone?.records)
     }
 
     @Test

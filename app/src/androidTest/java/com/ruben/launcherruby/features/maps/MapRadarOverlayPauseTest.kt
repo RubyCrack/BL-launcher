@@ -9,7 +9,6 @@ import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.internal.IGoogleMapDelegate
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.Marker
-import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.Circle
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
@@ -223,14 +222,14 @@ class MapRadarOverlayPauseTest {
                 return markerConstructor.newInstance(delegate) as Marker
             }
             val infoType = Class.forName("com.ruben.launcherruby.features.maps.render.RadarOverlayManager\$InfoMarcador")
-            val infoConstructor = infoType.getDeclaredConstructor(Marker::class.java, RadarRecord::class.java, LatLng::class.java)
+            val infoConstructor = infoType.getDeclaredConstructor(Marker::class.java, RadarRecord::class.java)
                 .apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
             val markers = overlay.javaClass.getDeclaredField("marcadores").apply { isAccessible = true }
                 .get(overlay) as MutableMap<Long, Any>
             for (id in 1L..2L) {
                 val record = RadarRecord(id, 0.0, 0.0, "Radar")
-                markers[id] = infoConstructor.newInstance(marker(id == 1L), record, LatLng(0.0, 0.0))
+                markers[id] = infoConstructor.newInstance(marker(id == 1L), record)
             }
             val animatorField = overlay.javaClass.getDeclaredField("rippleAnimator").apply { isAccessible = true }
             overlay.javaClass.getDeclaredMethod("startRippleAnimator").apply { isAccessible = true }.invoke(overlay)

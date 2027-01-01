@@ -44,6 +44,13 @@ class RadarCacheFileRuntimeTest {
             primary.writeText("broken")
             assertEquals(1L, requireNotNull(stores[0].findNearest(0.0, 0.0, NOW_MS)).zone.records.single().id)
             assertNotEquals("broken", primary.readText())
+            primary.copyTo(recovery)
+            val valid = primary.readBytes()
+            val damaged = valid.copyOf()
+            damaged[damaged.indexOf('T'.code.toByte())] = 0xff.toByte()
+            primary.writeBytes(damaged)
+            assertNotNull(stores[0].findNearest(0.0, 0.0, NOW_MS))
+            assertArrayEquals(valid, primary.readBytes())
             assertFalse(recovery.exists())
             assertFalse(File(directory, RadarCacheStore.TEMPORARY_FILE_NAME).exists())
         } finally {
