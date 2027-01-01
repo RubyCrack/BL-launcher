@@ -6,8 +6,10 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Size
 import android.view.View
 import android.widget.ImageView
+import androidx.core.view.doOnLayout
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import androidx.lifecycle.LifecycleCoroutineScope
@@ -206,14 +208,14 @@ class SettingsImageController(
     }
 
     private val pendingAttachListeners = WeakHashMap<ImageView, View.OnAttachStateChangeListener>()
-    private val pendingDecodeJobs = WeakHashMap<ImageView, Job>()
+    private val pendingDecodeJobs = WeakHashMap<ImageView, Job?>()
 
     fun clear() {
         pendingAttachListeners.entries.toList().forEach { (view, listener) ->
             view.removeOnAttachStateChangeListener(listener)
         }
         pendingAttachListeners.clear()
-        pendingDecodeJobs.values.forEach { it.cancel() }
+        pendingDecodeJobs.values.toList().forEach { it?.cancel() }
         pendingDecodeJobs.clear()
     }
 
@@ -224,10 +226,12 @@ class SettingsImageController(
         val request = Any()
         imageView.setTag(R.id.settings_image_request, request)
         val viewRef = java.lang.ref.WeakReference(imageView)
-        fun launchDecode() {
+        fun launchDecode(cropSize: Size?) {
             val target = viewRef.get() ?: return
+            if (!target.isAttachedToWindow || isActivityDestroyed() ||
+                target.getTag(R.id.settings_image_request) !== request || target !in pendingDecodeJobs) return
             val job = lifecycleScope.launch {
-                val bitmap = decodeSampledBitmap(path)
+                val bitmap = decodeSampledBitmap(path, cropSize)
                 val currentView = viewRef.get()
                 if (bitmap != null && currentView != null && !isActivityDestroyed() && currentView.isAttachedToWindow &&
                     currentView.getTag(R.id.settings_image_request) === request) {
@@ -241,11 +245,18 @@ class SettingsImageController(
             }
             pendingDecodeJobs[target] = job
             job.invokeOnCompletion {
-                if (pendingDecodeJobs[target] === job) pendingDecodeJobs.remove(target)
+                val view = viewRef.get() ?: return@invokeOnCompletion
+                if (pendingDecodeJobs[view] === job) pendingDecodeJobs.remove(view)
             }
         }
+        fun onAttached(target: ImageView) {
+            pendingDecodeJobs[target] = null // Waiting for layout, still cancellable by clear().
+            if (target.scaleType == ImageView.ScaleType.CENTER_CROP) {
+                target.doOnLayout { launchDecode(Size(it.width, it.height)) }
+            } else launchDecode(null)
+        }
         if (imageView.isAttachedToWindow) {
-            launchDecode()
+            onAttached(imageView)
             return
         }
         val listener = object : View.OnAttachStateChangeListener {
@@ -256,7 +267,7 @@ class SettingsImageController(
                     pendingAttachListeners.remove(currentView)
                 }
                 if (!isActivityDestroyed() && currentView.getTag(R.id.settings_image_request) === request) {
-                    launchDecode()
+                    onAttached(currentView)
                 }
             }
 
@@ -287,12 +298,12 @@ class SettingsImageController(
         }
     }
 
-    private suspend fun decodeSampledBitmap(path: String): Bitmap? {
+    private suspend fun decodeSampledBitmap(path: String, cropSize: Size? = null): Bitmap? {
         var decoded: Bitmap? = null
         try {
             withContext(artworkDispatcher) {
                 if (File(path).isFile) {
-                    decoded = ImageDecode.decodeForDisplay(path, BITMAP_MAX_DIM, Bitmap.Config.RGB_565)
+                    decoded = ImageDecode.decodeForDisplay(path, BITMAP_MAX_DIM, Bitmap.Config.RGB_565, cropSize = cropSize)
                 }
             }
             return decoded.also { decoded = null }

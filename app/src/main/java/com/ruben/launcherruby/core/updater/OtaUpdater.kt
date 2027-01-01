@@ -745,13 +745,13 @@ internal object OtaUpdater {
         var best: OtaRelease? = null
         for (page in 1..MAX_CATALOG_PAGES + 1) {
             currentCoroutineContext().ensureActive()
-            val json = fetchReleaseJson("$BETA_RELEASES_URL$page", 512 * 1024)
-            val count = JSONArray(json).length()
+            val releases = JSONArray(fetchReleaseJson("$BETA_RELEASES_URL$page", 512 * 1024))
+            val count = releases.length()
             if (page > MAX_CATALOG_PAGES) {
                 if (count == 0) return best ?: error("No hay versiones verificables en el canal beta")
                 error("El catálogo beta supera el límite de consulta; no se puede elegir una versión con seguridad")
             }
-            val candidate = OtaReleaseParser.selectFromCatalog(json, OtaChannel.BETA)
+            val candidate = OtaReleaseParser.selectFromCatalog(releases, OtaChannel.BETA)
             if (candidate != null) {
                 best = OtaReleaseParser.selectBest(listOfNotNull(best, candidate))
             }

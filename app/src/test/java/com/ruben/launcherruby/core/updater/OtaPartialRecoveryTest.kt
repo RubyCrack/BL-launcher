@@ -23,6 +23,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -104,6 +105,36 @@ class OtaPartialRecoveryTest {
         setClient(originalClient.newBuilder().addInterceptor {
             throw AssertionError("Restoration must not consult the network")
         }.build())
+    }
+
+    @Test fun betaPaginationCountsInvalidEntriesAndPrefersStableAcrossPages() = runBlocking {
+        fun candidate(beta: Boolean) = JSONObject()
+            .put("tag_name", release.versionName).put("body", release.notes)
+            .put("draft", false).put("prerelease", beta)
+            .put("assets", JSONArray().put(JSONObject().put("name", "update.apk")
+                .put("browser_download_url", release.apkUrl).put("size", release.size)
+                .put("digest", "sha256:${release.sha256}")))
+        val first = JSONArray().put(candidate(true))
+        repeat(29) { first.put(JSONObject()) }
+        val second = JSONArray().put(candidate(false))
+        val pages = mutableListOf<String>()
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            val page = requireNotNull(chain.request().url.queryParameter("page"))
+            pages += page
+            val body = when (page) {
+                "1" -> first
+                "2" -> second
+                else -> error("Unexpected page $page")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("fixture").body(body.toString().toResponseBody()).build()
+        }.build())
+
+        assertTrue(OtaUpdater.selectChannel(OtaChannel.BETA))
+        val result = requireNotNull(OtaUpdater.check(context))
+        assertEquals(listOf("1", "2"), pages)
+        assertEquals(OtaState.Phase.AVAILABLE, result.phase)
+        assertEquals(release, result.release)
     }
 
     @Test fun accOffAfterReservationPausesBeforeTheWorkerOpensHttp() = runBlocking {

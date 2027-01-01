@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Intent
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
+import android.view.View
 import android.os.Binder
 import android.os.Looper
 import android.os.Handler
@@ -28,6 +29,56 @@ import java.util.concurrent.atomic.AtomicInteger
 @SdkSuppress(minSdkVersion = 28, maxSdkVersion = 28)
 class SettingsWifiRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun networkChangesRefreshVisibleRowsWithoutStartingAnotherScan() {
+        Fixture().use { f ->
+            f.networks = listOf(wifiTestNetwork())
+            f.scenario.onActivity { f.controller.bind(f.binding) }
+            f.drain()
+            f.scenario.onActivity { assertEquals(1, f.binding.listaRedes.adapter?.itemCount) }
+            f.calls.clear()
+            f.scenario.onActivity { activity ->
+                val receiver = f.field("wifiScanReceiver").get(f.controller) as BroadcastReceiver
+                receiver.onReceive(activity, Intent(WifiManager.NETWORK_STATE_CHANGED_ACTION))
+            }
+            f.drain()
+            assertTrue(f.calls.any { it.first == "getConnectionInfo" })
+            assertFalse(f.calls.any { it.first == "startScan" || it.second })
+        }
+    }
+
+    @Test fun disabledWifiDoesNotAskForLocationPermissionUntilEnabled() {
+        Fixture().use { f ->
+            f.scenario.onActivity {
+                it.locationPermission = android.content.pm.PackageManager.PERMISSION_DENIED
+                f.controller.bind(f.binding)
+            }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_permission), f.binding.txtSinRedes.text)
+                f.binding.btnWifiOff.performClick()
+            }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_disabled), f.binding.txtSinRedes.text)
+            }
+            assertFalse(f.calls.any { it.first in listOf("startScan", "getScanResults", "getConnectionInfo") })
+        }
+    }
+
+    @Test fun reusedTabShowsCheckingUntilTheNewReadFinishes() {
+        Fixture().use { f ->
+            f.scenario.onActivity { f.controller.bind(f.binding) }
+            f.drain()
+            f.scenario.onActivity { f.binding.btnWifiOff.performClick() }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                f.controller.bind(f.binding)
+                assertEquals(activity.getString(R.string.settings_wifi_checking), f.binding.txtSinRedes.text)
+                assertEquals(View.VISIBLE, f.binding.txtSinRedes.visibility)
+            }
+        }
+    }
 
     @Test fun emptyStateDistinguishesSearchingFinishedAndDisabled() {
         Fixture().use { f ->
@@ -141,6 +192,7 @@ class SettingsWifiRuntimeTest {
                 f.drain()
                 assertEquals(before, f.buttonWrites.get())
                 assertFalse(f.calls.any { it.first == "startScan" })
+                assertFalse(f.calls.any { it.first == "getScanResults" || it.first == "getConnectionInfo" })
                 f.scenario.onActivity { assertNull(f.binding.listaRedes.adapter) }
             }
         } finally { release.countDown() }
@@ -191,6 +243,7 @@ class SettingsWifiRuntimeTest {
         @Volatile var powerAccepted = true
         @Volatile var scanAccepted = true
         @Volatile var scanFailure = false
+        @Volatile var networks = emptyList<ScanResult>()
         @Volatile private var enabled = true
         lateinit var binding: TabConnectionsWifiBinding
         lateinit var controller: SettingsWifiController
@@ -213,7 +266,7 @@ class SettingsWifiRuntimeTest {
                 "getScanResults" -> {
                     record(method.name)
                     if (scanFailure) throw SecurityException("Controlled scan failure")
-                    emptyList<ScanResult>()
+                    networks
                 }
                 "getConnectionInfo" -> {
                     record(method.name)
@@ -227,6 +280,7 @@ class SettingsWifiRuntimeTest {
         init {
             serviceField.set(manager, service)
             scenario.onActivity { activity ->
+                activity.locationPermission = android.content.pm.PackageManager.PERMISSION_GRANTED
                 binding = TabConnectionsWifiBinding.inflate(activity.layoutInflater)
                 activity.setContentView(binding.root)
                 controller = SettingsWifiController(activity) { view, selected ->

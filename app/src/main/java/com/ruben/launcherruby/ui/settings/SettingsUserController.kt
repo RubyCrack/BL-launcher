@@ -42,15 +42,12 @@ class SettingsUserController(
 ) {
 
     private var switchJob: Job? = null
-    private var pendingPhotoView: WeakReference<ImageView>? = null
-    private var pendingPhotoListener: View.OnAttachStateChangeListener? = null
     private var boundRoot: WeakReference<View>? = null
 
     init {
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 switchJob?.cancel()
-                clearPendingPhotoLoad()
                 boundRoot = null
             }
         })
@@ -95,7 +92,8 @@ class SettingsUserController(
         val palette = SettingsPalettePolicy.forTheme(themeName)
         tabBinding.cardUserPhoto.strokeColor = palette?.cardStroke ?: DEFAULT_AVATAR_STROKE
         tabBinding.cardUserPhoto.setCardBackgroundColor(palette?.cardSurface ?: 0xFF202631.toInt())
-        if (tabBinding.imgUserPhoto.getTag(R.id.settings_image_request) == null) {
+        // The fallback stays tinted while a photo is pending or unavailable.
+        if (tabBinding.imgUserPhoto.imageTintList != null) {
             tabBinding.imgUserPhoto.imageTintList =
                 ColorStateList.valueOf(palette?.textSecondary ?: Color.WHITE)
         }
@@ -119,37 +117,8 @@ class SettingsUserController(
         )
 
     private fun loadProfilePhoto(profileId: String, imageView: ImageView) {
-        clearPendingPhotoLoad()
         applyFallbackIcon(imageView)
-        val path = profilePhotoPath(profileId)
-        if (path.isNullOrBlank()) return
-        if (imageView.isAttachedToWindow) {
-            loadImage(path, imageView)
-        } else {
-            // Defer decoding until attached so SettingsImageController does not discard it pre-attach.
-            val listener = object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    v.removeOnAttachStateChangeListener(this)
-                    if (pendingPhotoListener === this) {
-                        pendingPhotoListener = null
-                        pendingPhotoView = null
-                    }
-                    loadImage(path, imageView)
-                }
-
-                override fun onViewDetachedFromWindow(v: View) = Unit
-            }
-            pendingPhotoView = WeakReference(imageView)
-            pendingPhotoListener = listener
-            imageView.addOnAttachStateChangeListener(listener)
-        }
-    }
-
-    private fun clearPendingPhotoLoad() {
-        val listener = pendingPhotoListener ?: return
-        pendingPhotoView?.get()?.removeOnAttachStateChangeListener(listener)
-        pendingPhotoListener = null
-        pendingPhotoView = null
+        profilePhotoPath(profileId)?.takeIf(String::isNotBlank)?.let { loadImage(it, imageView) }
     }
 
     private fun applyFallbackIcon(imageView: ImageView) {

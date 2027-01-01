@@ -54,7 +54,7 @@ class SettingsWifiThemeRuntimeTest {
                 lateinit var adapter: WifiAdapter
                 lateinit var themes: SettingsThemeController
                 var changes = 0
-                val networks = listOf(network())
+                val networks = listOf(wifiTestNetwork())
                 scenario.onActivity { activity ->
                     page = TabConnectionsWifiBinding.inflate(activity.layoutInflater)
                     val host = activity.findViewById<FrameLayout>(R.id.contenidoSettings)
@@ -64,9 +64,10 @@ class SettingsWifiThemeRuntimeTest {
                     page.listaRedes.layoutManager = LinearLayoutManager(activity)
                     val field = SettingsActivity::class.java.getDeclaredField("settingsWifiControllerDelegate").apply { isAccessible = true }
                     val controller = (field.get(activity) as Lazy<*>).value as SettingsWifiController
+                    page.txtSinRedes.visibility = View.GONE
                     controller.javaClass.getDeclaredMethod("updateAdapter", List::class.java, String::class.java,
-                        RecyclerView::class.java, View::class.java).apply { isAccessible = true }
-                        .invoke(controller, networks, "Red de prueba", page.listaRedes, page.txtSinRedes)
+                        String::class.java, RecyclerView::class.java).apply { isAccessible = true }
+                        .invoke(controller, networks, "Red de prueba", null, page.listaRedes)
                     adapter = page.listaRedes.adapter as WifiAdapter
                     adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                         override fun onItemRangeChanged(positionStart: Int, itemCount: Int) { changes++ }
@@ -151,14 +152,52 @@ class SettingsWifiThemeRuntimeTest {
         }
     }
 
-    private fun network(): ScanResult {
-        // Android 9 hides ScanResult constructors; allocate only a synthetic test record.
-        val type = Class.forName("sun.misc.Unsafe")
-        val unsafe = type.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
-        return (type.getMethod("allocateInstance", Class::class.java).invoke(unsafe, ScanResult::class.java) as ScanResult).apply {
-            SSID = "Red de prueba"
-            BSSID = "02:00:00:00:00:01"
-            level = -55
+    @Test fun aSharedSsidAloneCannotIdentifyTheConnectedAccessPoint() {
+        val networks = listOf(wifiTestNetwork(), wifiTestNetwork().apply { BSSID = "aa:00:00:00:00:02" })
+        val adapter = WifiAdapter(networks, "Red de prueba") {}
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val parent = FrameLayout(android.view.ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby))
+            val holder = adapter.onCreateViewHolder(parent, 0)
+            fun assertConnected(index: Int?) {
+                networks.indices.forEach { position ->
+                    adapter.onBindViewHolder(holder, position)
+                    assertEquals("Visible label at $position", index == position, holder.e.visibility == View.VISIBLE)
+                    assertEquals("TalkBack at $position", index == position,
+                        holder.itemView.contentDescription.contains(", conectada"))
+                }
+            }
+            assertConnected(null)
+            val changed = mutableListOf<Int>()
+            adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+                override fun onItemRangeChanged(positionStart: Int, itemCount: Int) {
+                    changed.addAll(positionStart until positionStart + itemCount)
+                }
+            })
+            adapter.actualizar(networks, "Red de prueba", networks.first().BSSID)
+            assertConnected(0)
+            changed.clear()
+            adapter.actualizar(networks, "Red de prueba", networks.last().BSSID.uppercase())
+            assertEquals(listOf(0, 1), changed.sorted())
+            assertConnected(1)
+            adapter.actualizar(networks, "Red de prueba", "02:00:00:00:00:00")
+            assertConnected(null)
+            adapter.actualizar(networks, null)
+            assertConnected(null)
+            val quoted = wifiTestNetwork().apply { SSID = "Mi \"C4\"" }
+            adapter.actualizar(listOf(quoted, wifiTestNetwork()), "\"Mi \"C4\"\"", "02:00:00:00:00:00")
+            assertConnected(0)
         }
+    }
+}
+
+internal fun wifiTestNetwork(): ScanResult {
+    // Android 9 hides ScanResult constructors; allocate only a synthetic test record.
+    val type = Class.forName("sun.misc.Unsafe")
+    val unsafe = type.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+    return (type.getMethod("allocateInstance", Class::class.java).invoke(unsafe, ScanResult::class.java) as ScanResult).apply {
+        SSID = "Red de prueba"
+        BSSID = "02:00:00:00:00:01"
+        level = -55
     }
 }

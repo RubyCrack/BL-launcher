@@ -30,6 +30,7 @@ import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeBinding
 import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
+import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
@@ -579,6 +580,44 @@ class SettingsSectionAuditTest {
         showTheme()
         assertEquals(3, selectedChildShows)
         host.clear()
+    }
+
+    @Test fun profilePreviewSamplesForTheCropWithoutKeepingAFullSizePhoto() {
+        val source = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888)
+        val file = File.createTempFile("settings_avatar_", ".png",
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+        try {
+            file.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            source.recycle()
+            ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
+                val work = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+                val dispatcher = object : CoroutineDispatcher() {
+                    override fun dispatch(context: CoroutineContext, block: Runnable) { work.add(block) }
+                }
+                lateinit var avatar: ImageView
+                scenario.onActivity { activity ->
+                    val binding = TabUserProfileBinding.inflate(activity.layoutInflater)
+                    avatar = binding.imgUserPhoto
+                    val controller = SettingsImageController(activity, ProfilePrefsManager(activity),
+                        activity.lifecycleScope, dispatcher, { activity.isDestroyed }, {},
+                        artworkDispatcher = dispatcher)
+                    controller.loadImageAsync(file.path, avatar)
+                    activity.setContentView(binding.root)
+                    controller.clear()
+                    controller.loadImageAsync(file.path, avatar)
+                }
+                checkNotNull(work.poll(5, java.util.concurrent.TimeUnit.SECONDS)).run()
+                scenario.onActivity {
+                    assertTrue(work.isEmpty())
+                    val photo = (avatar.drawable as BitmapDrawable).bitmap
+                    assertTrue(photo.height in avatar.height until avatar.height * 2)
+                    assertEquals(photo.height * 2, photo.width)
+                }
+            }
+        } finally {
+            if (!source.isRecycled) source.recycle()
+            file.delete()
+        }
     }
 
     @Test fun anOlderImageFinishingLastCannotReplaceTheNewestPreviewOrItsStyleTag() {

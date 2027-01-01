@@ -86,6 +86,18 @@ class SettingsWallpaperSelectionTest {
             finally { bitmap.recycle() }
             return Uri.fromFile(file)
         }
+        fun awaitPreparedImport(): List<File> {
+            // Run the reservation, then leave publication queued while both files are in flight.
+            await(drain = false) { io.tasks.isNotEmpty() }
+            io.tasks.remove().run()
+            await(drain = false) { io.tasks.isNotEmpty() }
+            val files = directory.listFiles()!!.filter { it.name.startsWith("papa_wallpaper_custom_") }
+            assertEquals(2, files.size)
+            assertTrue(files.all { it.isFile && it.length() > 0 })
+            assertNull(prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertNull(prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            return files
+        }
         fun await(drain: Boolean = true, condition: () -> Boolean) {
             val deadline = System.nanoTime() + 5_000_000_000L
             while (System.nanoTime() < deadline) {
@@ -130,13 +142,12 @@ class SettingsWallpaperSelectionTest {
         Fixture().use { f ->
             val source = f.image("pending.png", Color.RED)
             onMain { f.controller.processSelectedWallpaper(source, "papa_wallpaper_custom.jpg") }
-            f.await(drain = false) { f.io.tasks.isNotEmpty() }
-            val pending = f.directory.listFiles()!!.filter { it.name.startsWith("papa_wallpaper_custom_") }
-            assertTrue(pending.isNotEmpty())
+            val pending = f.awaitPreparedImport()
             assertTrue(f.prefs.clearAllSettings())
             assertTrue(pending.all(File::isFile))
             f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
             assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
             assertTrue(pending.none(File::exists))
             assertEquals(0, f.callbacks.get())
             assertEquals(0, f.systemWrites.get())
@@ -204,11 +215,11 @@ class SettingsWallpaperSelectionTest {
             val red = f.image("red.png", Color.RED)
             val blue = f.image("blue.png", Color.BLUE)
             onMain { f.controller.processSelectedWallpaper(red, "papa_wallpaper_custom.jpg") }
-            f.await(drain = false) { f.io.tasks.isNotEmpty() }
-            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            val cancelled = f.awaitPreparedImport()
             onMain { f.controller.processSelectedWallpaper(blue, "papa_wallpaper_custom.jpg") }
             f.await { f.callbacks.get() == 1 }
             f.await { f.directory.listFiles()!!.count { it.name.startsWith("papa_wallpaper_custom_") } == 2 }
+            assertTrue(cancelled.none(File::exists))
             val original = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH)!!
             val prepared = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)!!
             assertTrue(File(prepared).isFile)
@@ -237,11 +248,8 @@ class SettingsWallpaperSelectionTest {
         Fixture().use { f ->
             val source = f.image("red.png", Color.RED)
             onMain { f.controller.processSelectedWallpaper(source, "papa_wallpaper_custom.jpg") }
-            repeat(2) {
-                f.await(drain = false) { f.io.tasks.isNotEmpty() }
-                f.io.tasks.poll()!!.run()
-                instrumentation.waitForIdleSync()
-            }
+            f.awaitPreparedImport()
+            f.io.tasks.remove().run()
             f.await(drain = false) { f.io.tasks.isNotEmpty() }
             val papa = f.context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
             assertTrue(File(papa.getString(Prefs.Key.WALLPAPER_PATH, null)!!).isFile)

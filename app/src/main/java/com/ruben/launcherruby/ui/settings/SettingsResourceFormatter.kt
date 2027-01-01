@@ -47,7 +47,8 @@ internal object SettingsResourceFormatter {
 
     private fun formatRenderLoad(snapshot: SettingsResourceSnapshot, locale: Locale): String {
         val stats = snapshot.frameStats?.takeIf { it.frameCount > 0L } ?: return "SIN MUESTRAS"
-        return "GPU~ ${decimal(stats.avgGpuMs, locale)} ms · ${stats.jankPercent.roundToInt()} % lento"
+        val gpu = if (stats.avgGpuMs.isFinite()) "${decimal(stats.avgGpuMs, locale)} ms" else "--"
+        return "GPU~ $gpu · ${stats.jankPercent.roundToInt()} % lento"
     }
 
     private fun formatExternalApps(snapshot: SettingsResourceSnapshot): String {

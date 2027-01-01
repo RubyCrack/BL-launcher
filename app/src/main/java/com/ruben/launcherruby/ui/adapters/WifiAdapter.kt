@@ -18,11 +18,19 @@ import com.ruben.launcherruby.ui.settings.SettingsPalettePolicy
 /** Displays nearby access points; DiffUtil owns their SSID/BSSID identity. */
 @Suppress("DEPRECATION")
 internal class WifiAdapter(
-    private val redes: MutableList<ScanResult>,
-    private var ssidConectado: String,
-    // FIX-ONCLICK-TYPED: callback recibe la red seleccionada.
+    private var redes: List<ScanResult>,
+    ssidConectado: String?,
+    bssidConectado: String? = null,
     private val onClick: (ScanResult) -> Unit
 ) : RecyclerView.Adapter<WifiAdapter.VH>() {
+    private var connected = redes.connectedNetwork(ssidConectado, bssidConectado)
+
+    private fun List<ScanResult>.connectedNetwork(rawSsid: String?, bssid: String?): ScanResult? {
+        val ssid = rawSsid?.removeSurrounding("\"")?.takeUnless { it == WifiManager.UNKNOWN_SSID }
+        val address = bssid?.takeUnless { it.isBlank() || it == "02:00:00:00:00:00" }
+        return if (address != null) singleOrNull { address.equals(it.BSSID, ignoreCase = true) }
+        else singleOrNull { ssid != null && it.SSID == ssid }
+    }
 
     inner class VH(vi: View) : RecyclerView.ViewHolder(vi) {
         val n: TextView  = vi.findViewById(R.id.txtWifiNombre)
@@ -58,7 +66,7 @@ internal class WifiAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val red = redes[position]
         holder.n.text = red.SSID
-        holder.e.visibility = if (red.SSID == ssidConectado) View.VISIBLE else View.GONE
+        holder.e.visibility = if (red === connected) View.VISIBLE else View.GONE
 
         val palette = palette
 
@@ -84,13 +92,13 @@ internal class WifiAdapter(
         holder.itemView.contentDescription = buildString {
             append(red.SSID)
             append(", señal ").append(nivel).append(" de 4")
-            if (red.SSID == ssidConectado) append(", conectada")
+            if (red === connected) append(", conectada")
         }
     }
 
-    fun actualizar(nuevasRedes: List<ScanResult>, nuevaSsid: String) {
-        val anteriores   = redes.toList()
-        val ssidAnterior = ssidConectado
+    fun actualizar(nuevasRedes: List<ScanResult>, nuevaSsid: String?, nuevaBssid: String? = null) {
+        val anteriores = redes
+        val nextConnected = nuevasRedes.connectedNetwork(nuevaSsid, nuevaBssid)
 
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize(): Int = anteriores.size
@@ -105,18 +113,12 @@ internal class WifiAdapter(
             override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
                 val old = anteriores[oldItemPosition]
                 val new = nuevasRedes[newItemPosition]
-                val oldConnected = old.SSID == ssidAnterior
-                val newConnected = new.SSID == nuevaSsid
-                return old.SSID == new.SSID &&
-                        old.BSSID == new.BSSID &&
-                        old.level == new.level &&
-                        oldConnected == newConnected
+                return old.level == new.level && (old === connected) == (new === nextConnected)
             }
         })
 
-        redes.clear()
-        redes.addAll(nuevasRedes)
-        ssidConectado = nuevaSsid
+        redes = nuevasRedes
+        connected = nextConnected
         diff.dispatchUpdatesTo(this)
     }
 }

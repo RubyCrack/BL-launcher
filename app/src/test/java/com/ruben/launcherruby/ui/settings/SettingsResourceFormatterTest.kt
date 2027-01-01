@@ -45,6 +45,15 @@ class SettingsResourceFormatterTest {
     }
 
     @Test
+    fun missingGpuDoesNotHideSlowFramesOrShowNaN() {
+        val snapshot = completeSnapshot()
+        val text = SettingsResourceFormatter.format(
+            snapshot.copy(frameStats = snapshot.frameStats!!.copy(avgGpuMs = Double.NaN)), Locale.US
+        )
+        assertEquals("GPU~ -- · 3 % lento", text.renderLoad)
+    }
+
+    @Test
     fun zeroFrameSnapshotIsReportedAsMissingSamples() {
         val text = SettingsResourceFormatter.format(
             completeSnapshot().copy(frameStats = completeSnapshot().frameStats!!.copy(frameCount = 0L)),

@@ -25,9 +25,16 @@ internal data class OtaRelease(
 
 internal const val OTA_RELEASE_REPOSITORY = "RubyCrack/BL-launcher"
 
+internal fun String.takeOtaNotes(limit: Int): String {
+    if (length <= limit) return this
+    val end = if (this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) limit - 1 else limit
+    return substring(0, end)
+}
+
 internal object OtaReleaseParser {
     const val MAX_APK_BYTES = 250L * 1024L * 1024L
-    private val versionCodeLine = Regex("(?im)^versionCode:\\s*([1-9][0-9]*)\\s*$")
+    private val versionCodeLine = Regex("(?im)^versionCode:[ \t]*([1-9][0-9]*)[ \t]*$")
+    private val releaseOrder = compareBy<OtaRelease> { it.versionCode }.thenBy { !it.prerelease }
     private val sha256 = Regex("^[0-9a-fA-F]{64}$")
     private val stableVersion = Regex("^v?([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
 
@@ -43,23 +50,20 @@ internal object OtaReleaseParser {
         return parse(release, OtaChannel.STABLE)
     }
 
-    fun selectFromCatalog(json: String, channel: OtaChannel): OtaRelease? {
-        val releases = JSONArray(json)
-        val valid = ArrayList<OtaRelease>(releases.length())
+    fun selectFromCatalog(releases: JSONArray, channel: OtaChannel): OtaRelease? {
+        var best: OtaRelease? = null
         for (index in 0 until releases.length()) {
             val candidate = try {
                 parse(releases.getJSONObject(index), channel)
             } catch (_: Exception) {
                 continue
             }
-            valid.add(candidate)
+            if (best == null || releaseOrder.compare(candidate, best) > 0) best = candidate
         }
-        return selectBest(valid)
+        return best
     }
 
-    fun selectBest(releases: List<OtaRelease>): OtaRelease? = releases.maxWithOrNull(
-        compareBy<OtaRelease> { it.versionCode }.thenBy { !it.prerelease }
-    )
+    fun selectBest(releases: List<OtaRelease>): OtaRelease? = releases.maxWithOrNull(releaseOrder)
 
     private fun parse(release: JSONObject, channel: OtaChannel): OtaRelease {
         val assets = release.getJSONArray("assets")
@@ -95,8 +99,8 @@ internal object OtaReleaseParser {
             "La release no pertenece al canal seleccionado"
         }
         val code = explicitVersionCode?.takeIf { it > 0L }
-            ?: versionCodeLine.find(notes)?.groupValues?.get(1)?.toLongOrNull()
-            ?: error("Falta versionCode en la descripción de la release")
+            ?: versionCodeLine.findAll(notes).singleOrNull()?.groupValues?.get(1)?.toLongOrNull()
+            ?: error("La descripción debe incluir una única línea versionCode válida")
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
         require(apks.size == 1) { "La release debe contener un único APK" }
         val asset = apks.single()
@@ -118,7 +122,7 @@ internal object OtaReleaseParser {
         ) { "URL de APK no válida" }
         val name = tag.take(80)
         require(name.isNotBlank()) { "Release sin versión" }
-        return OtaRelease(code, name, notes.take(4000), url, size, digest.removePrefix("sha256:").lowercase(), prerelease)
+        return OtaRelease(code, name, notes.takeOtaNotes(4000), url, size, digest.removePrefix("sha256:").lowercase(), prerelease)
     }
 
     fun isOlderStableTag(remoteTag: String, installedVersionName: String): Boolean {

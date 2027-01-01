@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.Looper
 import android.widget.CompoundButton
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import com.ruben.launcherruby.BuildConfig
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.PrefsScope
@@ -158,6 +160,49 @@ class OtaStartupOptionTest {
 
             assertEquals(recoveryMessage, binding.txtUpdateStatus.text.toString())
             coVerify(exactly = 1) { OtaUpdater.restoreVerifiedApk(activity.applicationContext) }
+        } finally {
+            controller.dismissDialogs()
+            guard.close()
+            owner.pause().stop().destroy()
+            main.idle()
+            unmockkObject(OtaUpdater)
+        }
+    }
+
+    @Test fun sameVersionBuildsStayDistinctAndProgressDoesNotRebindThePauseButton() {
+        val owner = Robolectric.buildActivity(Host::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsGeneralController(activity, {}, {}, {}, BuildConfig.VERSION_NAME, guard,
+            SettingsUiStyler(activity, ProfilePrefsManager(activity)))
+        val binding = TabGeneralUpdateBinding.inflate(activity.layoutInflater)
+        activity.setContentView(binding.root)
+        val newerCode = BuildConfig.VERSION_CODE + 1L
+        val release = OtaRelease(newerCode, BuildConfig.VERSION_NAME, "Cambios",
+            "https://example.invalid/update.apk", 100, "a".repeat(64), true)
+        val state = MutableStateFlow(OtaState(OtaState.Phase.DOWNLOADING, progress = 10, release = release))
+        val main = shadowOf(Looper.getMainLooper())
+        mockkObject(OtaUpdater)
+        try {
+            every { OtaUpdater.state } returns state
+            every { OtaUpdater.channel } returns OtaChannel.BETA
+            every { OtaUpdater.selectChannel(any()) } returns false
+            controller.bindUpdate(binding)
+            controller.observeUpdate(binding)
+            main.idle()
+            assertTrue(binding.txtVersionInstalada.text.contains("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
+            assertTrue(binding.txtUpdateReleaseHeader.text.contains("${release.versionName} ($newerCode)"))
+            assertEquals(activity.getString(R.string.settings_update_pause), binding.btnUpdateAction.text.toString())
+            var writes = 0
+            binding.btnUpdateAction.doAfterTextChanged { writes++ }
+            state.value = state.value.copy(progress = 20, message = "20 %")
+            main.idle()
+            assertEquals(20, binding.updateProgress.progress)
+            assertEquals("20 %", binding.txtUpdateStatus.text.toString())
+            assertEquals(0, writes)
+            state.value = state.value.copy(phase = OtaState.Phase.PAUSED)
+            main.idle()
+            assertEquals(activity.getString(R.string.settings_update_resume), binding.btnUpdateAction.text.toString())
         } finally {
             controller.dismissDialogs()
             guard.close()

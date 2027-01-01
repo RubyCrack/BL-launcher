@@ -25,19 +25,25 @@ internal class OtaStartupUpdates(
         if (!prefs.getBoolean(Prefs.Key.OTA_PREPARE_ON_START, Prefs.Default.OTA_PREPARE_ON_START) ||
             OtaUpdater.state.value.phase != OtaState.Phase.IDLE) return
         val channel = OtaChannel.fromStored(prefs.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL))
+        val powerAtStart = powerState.value
+        if (!powerAtStart.powerAwake) return
         if (!OtaUpdater.selectChannel(channel)) return
         scope.launch {
-            val powerAtStart = powerState.value
-            if (!powerAtStart.powerAwake) return@launch
+            fun samePowerCycle(): Boolean {
+                val power = powerState.value
+                return power.powerAwake && power.powerRevision == powerAtStart.powerRevision
+            }
+            fun stillEnabled() = OtaUpdater.channel == channel &&
+                prefs.getBoolean(Prefs.Key.OTA_PREPARE_ON_START, Prefs.Default.OTA_PREPARE_ON_START) &&
+                OtaChannel.fromStored(prefs.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL)) == channel
+            if (!samePowerCycle() || !stillEnabled()) return@launch
             try {
                 val result = OtaUpdater.check(app, channel) ?: return@launch
                 if (result.phase == OtaState.Phase.IDLE) {
                     OtaUpdater.restoreVerifiedApk(app)
                     return@launch
                 }
-                fun isCurrent(snapshot: OtaState) = OtaUpdater.state.value === snapshot && OtaUpdater.channel == channel &&
-                    prefs.getBoolean(Prefs.Key.OTA_PREPARE_ON_START, false) &&
-                    OtaChannel.fromStored(prefs.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL)) == channel
+                fun isCurrent(snapshot: OtaState) = OtaUpdater.state.value === snapshot && stillEnabled()
                 fun showStatus(snapshot: OtaState) {
                     OtaUpdateNotifications.showStatus(app, snapshot) { isCurrent(snapshot) }
                 }
@@ -45,10 +51,7 @@ internal class OtaStartupUpdates(
                 when (result.phase) {
                     OtaState.Phase.AVAILABLE -> {
                         showStatus(result)
-                        OtaUpdater.startDownload(app) {
-                            val power = powerState.value
-                            isCurrent(result) && power.powerAwake && power.powerRevision == powerAtStart.powerRevision
-                        }
+                        OtaUpdater.startDownload(app) { isCurrent(result) && samePowerCycle() }
                         val afterStart = OtaUpdater.state.value
                         if (afterStart.phase == OtaState.Phase.ERROR) showStatus(afterStart)
                     }

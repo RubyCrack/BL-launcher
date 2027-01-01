@@ -33,7 +33,12 @@ class SettingsWifiController(
     private var boundBinding: TabConnectionsWifiBinding? = null
     private val updateGate = SettingsWifiUpdateGate()
     private var scanTimeout: Runnable? = null
-    private data class WifiSnapshot(val enabled: Boolean, val networks: List<ScanResult>, val connectedSsid: String)
+    private data class WifiSnapshot(
+        val enabled: Boolean,
+        val networks: List<ScanResult> = emptyList(),
+        val ssid: String? = null,
+        val bssid: String? = null
+    )
 
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
@@ -47,6 +52,7 @@ class SettingsWifiController(
         val recyclerView = binding.listaRedes
         val emptyView = binding.txtSinRedes
         recyclerView.layoutManager = LinearLayoutManager(recyclerView.context)
+        showEmptyState(emptyList(), recyclerView, emptyView, R.string.settings_wifi_checking)
 
         fun updateWifiButtons(enabled: Boolean?) {
             updateButtonState(binding.btnWifiOn, enabled == true)
@@ -71,7 +77,7 @@ class SettingsWifiController(
 
         wifiScanReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (activity.isDestroyed || activity.isFinishing) return
+                if (activity.isDestroyed || activity.isFinishing || isInitialStickyBroadcast) return
                 when (intent?.action) {
                     WifiManager.WIFI_STATE_CHANGED_ACTION -> {
                         val state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN)
@@ -79,13 +85,17 @@ class SettingsWifiController(
                         refresh(scan = true)
                     }
                     WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> refresh()
+                    WifiManager.NETWORK_STATE_CHANGED_ACTION -> if (recyclerView.visibility == View.VISIBLE) refresh()
                 }
             }
         }
         ContextCompat.registerReceiver(
             activity,
             wifiScanReceiver,
-            IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION).apply { addAction(WifiManager.WIFI_STATE_CHANGED_ACTION) },
+            IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION).apply {
+                addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -153,6 +163,7 @@ class SettingsWifiController(
             val accepted = power?.let {
                 runCatching { wifiManager.setWifiEnabled(it) }.getOrDefault(false)
             } ?: true
+            if (!updateGate.isActive(generation)) return@sample
             val missingLocationPermission = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S &&
                 androidx.core.content.ContextCompat.checkSelfPermission(
                     activity, android.Manifest.permission.ACCESS_FINE_LOCATION
@@ -168,10 +179,12 @@ class SettingsWifiController(
                 }.getOrDefault(false)
             val result = runCatching {
                 val enabled = wifiManager.isWifiEnabled
-                val canQueryNetworks = enabled && !missingLocationPermission && !locationOff
-                WifiSnapshot(enabled,
-                    if (canQueryNetworks) getScanResults(wifiManager) else emptyList(),
-                    if (canQueryNetworks) getConnectedSsid(wifiManager) else "")
+                if (!updateGate.isActive(generation)) return@sample
+                if (!enabled || missingLocationPermission || locationOff) return@runCatching WifiSnapshot(enabled)
+                val networks = getScanResults(wifiManager)
+                if (!updateGate.isActive(generation)) return@sample
+                val connection = wifiManager.connectionInfo
+                WifiSnapshot(enabled, networks, connection?.ssid, connection?.bssid)
             }
             val snapshot = result.getOrNull()
             val scanAccepted = if (scan && snapshot?.enabled == true && !missingLocationPermission &&
@@ -191,9 +204,10 @@ class SettingsWifiController(
                 scanTimeout?.let(uiHandler::removeCallbacks)
                 scanTimeout = null
                 val emptyText = when {
-                    result.exceptionOrNull() is SecurityException || missingLocationPermission -> R.string.settings_wifi_permission
+                    result.exceptionOrNull() is SecurityException -> R.string.settings_wifi_permission
                     snapshot == null -> R.string.settings_wifi_error
                     !snapshot.enabled -> R.string.settings_wifi_disabled
+                    missingLocationPermission -> R.string.settings_wifi_permission
                     locationOff -> R.string.settings_wifi_location_off
                     scanAccepted == true -> R.string.settings_wifi_searching
                     scanAccepted == false -> R.string.settings_wifi_scan_rejected
@@ -207,17 +221,13 @@ class SettingsWifiController(
                     }
                     return@publish
                 }
-                updateAdapter(requireNotNull(snapshot).networks, snapshot.connectedSsid, recyclerView, emptyView)
+                updateAdapter(requireNotNull(snapshot).networks, snapshot.ssid, snapshot.bssid, recyclerView)
             }
         }
     }
 
     private fun getScanResults(wifiManager: WifiManager): List<ScanResult> =
         wifiManager.scanResults?.filter { !it.SSID.isNullOrBlank() } ?: emptyList()
-
-    @Suppress("DEPRECATION")
-    private fun getConnectedSsid(wifiManager: WifiManager): String =
-        wifiManager.connectionInfo?.ssid?.replace("\"", "")?.takeIf { it != UNKNOWN_SSID } ?: ""
 
     private fun showEmptyState(
         networks: List<android.net.wifi.ScanResult>,
@@ -234,20 +244,19 @@ class SettingsWifiController(
 
     private fun updateAdapter(
         networks: List<android.net.wifi.ScanResult>,
-        connectedSsid: String,
-        recyclerView: RecyclerView,
-        emptyView: View
+        connectedSsid: String?,
+        connectedBssid: String?,
+        recyclerView: RecyclerView
     ) {
-        emptyView.visibility = View.GONE
         val adapter = wifiAdapter
         if (adapter == null || recyclerView.adapter !== adapter) {
-            wifiAdapter = WifiAdapter(networks.toMutableList(), connectedSsid) {
+            wifiAdapter = WifiAdapter(networks, connectedSsid, connectedBssid) {
                 openWifiSettings()
             }
             refreshTheme()
             recyclerView.adapter = wifiAdapter
         } else {
-            adapter.actualizar(networks, connectedSsid)
+            adapter.actualizar(networks, connectedSsid, connectedBssid)
         }
     }
 
@@ -272,6 +281,5 @@ class SettingsWifiController(
     private companion object {
         private const val WIFI_THREAD_NAME = "wifi-th"
         private const val SCAN_WAIT_MS = 10_000L
-        private const val UNKNOWN_SSID = "<unknown ssid>"
     }
 }

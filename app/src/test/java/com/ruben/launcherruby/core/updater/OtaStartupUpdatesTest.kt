@@ -52,6 +52,27 @@ class OtaStartupUpdatesTest {
 
     private fun enable() { prefs.edit().putBoolean(Prefs.Key.OTA_PREPARE_ON_START, true).commit() }
 
+    @Test fun queuedCheckDoesNotRunAfterAccOffAndWake() = runTest {
+        enable()
+        val power = MutableStateFlow(McuState())
+        OtaStartupUpdates(this, power).start(context)
+        power.value = JancarMcuEventMonitor.applyPowerSignal(power.value, awake = false)
+        power.value = JancarMcuEventMonitor.applyPowerSignal(power.value, awake = true)
+        runCurrent()
+
+        coVerify(exactly = 0) { OtaUpdater.check(any(), any()) }
+        verify(exactly = 0) { OtaUpdater.startDownload(any(), any()) }
+    }
+
+    @Test fun disablingAutomaticUpdatesBeforeDispatchSkipsNetworkCheck() = runTest {
+        enable()
+        OtaStartupUpdates(this, MutableStateFlow(McuState())).start(context)
+        prefs.edit().putBoolean(Prefs.Key.OTA_PREPARE_ON_START, false).commit()
+        runCurrent()
+
+        coVerify(exactly = 0) { OtaUpdater.check(any(), any()) }
+    }
+
     @Test fun disabledOpportunityIsConsumedAndEnablingWaitsForNextProcess() = runTest {
         val startup = OtaStartupUpdates(this)
         startup.start(context)

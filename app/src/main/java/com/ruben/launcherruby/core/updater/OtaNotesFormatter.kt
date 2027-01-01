@@ -39,7 +39,7 @@ internal object OtaNotesFormatter {
         val cutoff = filtered.lastIndexOf('\n', MAX_DISPLAY_CHARS).let { idx ->
             if (idx > MAX_DISPLAY_CHARS / 2) idx else MAX_DISPLAY_CHARS
         }
-        return filtered.substring(0, cutoff).trimEnd() + "\n\n… (continúa en notas de versión)"
+        return filtered.takeOtaNotes(cutoff).trimEnd() + "\n\n… (continúa en notas de versión)"
     }
 
     private fun buildHtml(markdown: String): String {

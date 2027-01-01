@@ -153,6 +153,14 @@ class OtaNotesFormatterTest {
     }
 
     @Test
+    fun singleLongLineDoesNotLeaveHalfAnEmojiAtTheDisplayLimit() {
+        val prefix = "a".repeat(2399)
+        val text = OtaNotesFormatter.format(prefix + "🚗 GPS").toString()
+        assertEquals(prefix, text.substringBefore('\n'))
+        assertTrue(text.endsWith("… (continúa en notas de versión)"))
+    }
+
+    @Test
     fun longNotesAreCleanlyTruncatedWithoutCuttingWords() {
         val item = "- **Característica:** Descripción detallada de la función.\n"
         val raw = item.repeat(80) // > 4000 chars

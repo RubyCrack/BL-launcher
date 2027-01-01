@@ -478,7 +478,7 @@
     <string name="settings_system_reboot">Reiniciar dispositivo</string>
     <string name="settings_reboot_unavailable">Esta radio no permite reiniciar desde la aplicación.</string>
     <string name="settings_system_reset">Restablecer ajustes</string>
-    <string name="settings_update_installed_version">Versión instalada · %1$s</string>
+    <string name="settings_update_installed_version">Versión instalada · %1$s (%2$d)</string>
     <string name="settings_update_beta_help">Beta incluye versiones en prueba y las estables. Puedes volver al canal estable cuando quieras.</string>
     <string name="settings_update_stable_help">Estable ofrece versiones publicadas para uso general.</string>
     <string name="settings_update_download">DESCARGAR</string>
@@ -486,7 +486,7 @@
     <string name="settings_update_resume">REANUDAR</string>
     <string name="settings_update_install">INSTALAR</string>
     <string name="settings_update_retry">REINTENTAR</string>
-    <string name="settings_update_release_header">%1$s  ·  %2$s</string>
+    <string name="settings_update_release_header">%1$s (%2$d)  ·  %3$s</string>
     <string name="settings_system_no_errors">Sin errores</string>
     <string name="settings_permission_granted">Concedido</string>
     <string name="settings_permission_pending">Pendiente</string>

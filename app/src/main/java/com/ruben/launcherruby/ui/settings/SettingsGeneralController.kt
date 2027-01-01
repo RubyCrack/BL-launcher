@@ -16,6 +16,7 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.flowWithLifecycle
+import com.ruben.launcherruby.BuildConfig
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
@@ -322,7 +323,8 @@ class SettingsGeneralController(
                 activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_OTA_NOTIFICATIONS)
             }
         }
-        binding.txtVersionInstalada.text = activity.getString(R.string.settings_update_installed_version, versionName)
+        binding.txtVersionInstalada.text = activity.getString(
+            R.string.settings_update_installed_version, versionName, BuildConfig.VERSION_CODE)
         OtaUpdater.selectChannel(
             OtaChannel.fromStored(preferences.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL))
         )
@@ -368,6 +370,11 @@ class SettingsGeneralController(
         var renderedChannel: OtaChannel? = null
         OtaUpdater.state.flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED).collect { state ->
             val channel = OtaUpdater.channel
+            binding.txtUpdateStatus.text = state.message
+            binding.updateProgress.progress = state.progress
+            if (previous?.phase == state.phase && previous?.release == state.release && renderedChannel == channel) {
+                return@collect
+            }
             if (previous?.phase != state.phase || renderedChannel != channel) {
                 renderUpdateChannel(binding, state)
                 renderedChannel = channel
@@ -376,14 +383,12 @@ class SettingsGeneralController(
                     launch { OtaUpdater.restoreVerifiedApk(appContext) }
                 } else null
             }
-            binding.txtUpdateStatus.text = state.message
             binding.btnCheckUpdate.isEnabled = state.phase != OtaState.Phase.CHECKING &&
                 state.phase != OtaState.Phase.DOWNLOADING
             binding.btnCheckUpdate.alpha = if (binding.btnCheckUpdate.isEnabled) 1f else 0.5f
             binding.updateProgress.visibility =
                 if (state.phase == OtaState.Phase.DOWNLOADING || state.phase == OtaState.Phase.PAUSED)
                     View.VISIBLE else View.GONE
-            binding.updateProgress.progress = state.progress
             if (previous == null || previous?.release != state.release) {
                 val displayNotes = OtaNotesFormatter.format(state.release?.notes)
                 binding.txtUpdateNotes.text = displayNotes
@@ -391,7 +396,7 @@ class SettingsGeneralController(
                 binding.txtUpdateReleaseHeader.visibility =
                     if (state.release == null) View.GONE else View.VISIBLE
                 binding.txtUpdateReleaseHeader.text = state.release?.let { release ->
-                    activity.getString(R.string.settings_update_release_header, release.versionName,
+                    activity.getString(R.string.settings_update_release_header, release.versionName, release.versionCode,
                         activity.getString(if (release.prerelease) R.string.settings_update_beta else R.string.settings_update_stable))
                 }.orEmpty()
             }

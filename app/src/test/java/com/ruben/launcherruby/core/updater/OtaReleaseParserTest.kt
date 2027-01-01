@@ -90,6 +90,21 @@ class OtaReleaseParserTest {
         assertEquals(4000, release.notes.length)
     }
 
+    @Test fun versionCodeMustBeUnambiguousAndOnOneLine() {
+        for (body in listOf("versionCode: 66\nversionCode: 67", "versionCode:\n67")) {
+            rejects { OtaReleaseParser.validate(false, false, "3.8.1", body, listOf(asset)) }
+        }
+        val release = OtaReleaseParser.validate(false, false, "3.8.1",
+            "versionCode: 67\r\n\r\nCambios", listOf(asset))
+        assertEquals(67L, release.versionCode)
+    }
+
+    @Test fun cachedNotesDoNotSplitAnEmojiAtTheStorageLimit() {
+        val prefix = "versionCode: 67\n".padEnd(3999, 'a')
+        val release = OtaReleaseParser.validate(false, false, "3.8.1", prefix + "🚗 GPS", listOf(asset))
+        assertEquals(prefix, release.notes)
+    }
+
     @Test fun olderTagFallbackIsStrict() {
         assertTrue(OtaReleaseParser.isOlderStableTag("v3.7.4", "3.7.5"))
         assertFalse(OtaReleaseParser.isOlderStableTag("v3.7.5", "3.7.5"))
