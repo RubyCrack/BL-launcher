@@ -137,11 +137,15 @@ def frame_summary(output):
         "p95_ms": r"95th percentile:\s*(\d+)ms",
         "p99_ms": r"99th percentile:\s*(\d+)ms",
     }.items():
-        match = re.search(pattern, output)
-        if match:
-            result[key] = int(match[1])
+        matches = re.findall(pattern, output)
+        if len(matches) > 1:
+            raise ValueError(f"Ambiguous gfxinfo summary for {key}")
+        if matches:
+            result[key] = int(matches[0])
     if "frames" not in result:
         raise ValueError("No gfxinfo frame summary")
+    if result.get("janky_frames", 0) > result["frames"]:
+        raise ValueError("Janky frames exceed total frames")
     if result["frames"] == 0:
         # AOSP can print the last histogram bucket for an empty frame window.
         for key in result:
@@ -333,6 +337,14 @@ def run(args):
             adb.write_prefs(path, original)
             adb.shell("input", "keyevent", "126" if initial_state == 3 else "127")
             adb.shell("am", "start", "-n", HOME_COMPONENT)
+            # A successful keyevent does not mean the selected player handled it.
+            for attempt in range(6):
+                if attempt:
+                    time.sleep(0.5)
+                if adb.playback(args.music_package)[0] == initial_state:
+                    break
+            else:
+                raise RuntimeError("Could not verify restoration of the original playback state")
             report["restored"] = True
             shutil.rmtree(backup_dir)
         except (Exception, KeyboardInterrupt) as error:

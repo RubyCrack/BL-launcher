@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import pathlib
 import subprocess
 import sys
@@ -13,6 +15,19 @@ SPEC.loader.exec_module(fuel_telemetry)
 
 
 class EventTimestampTest(unittest.TestCase):
+    def test_event_names_in_free_text_do_not_create_samples_or_reset_the_session(self):
+        _, samples, _, _, loss = self.events(
+            "+0ms SESSION_START",
+            "+1ms FUEL_CONTRACT fuelUnit=L/100km",
+            "12:00:00.001 +2ms MEDIA title=Test SESSION_START",
+            "12:00:00.002 +3ms MEDIA title=Test PSA_TRIP_SAMPLE sampleElapsedMs=450 instFuelSample=50",
+            "12:00:00.003 +4ms MEDIA title=Test LOGGER_BACKPRESSURE dropped=5",
+            "12:00:00.004 +5ms PSA_TRIP_SAMPLE sampleElapsedMs=500 instFuelSample=7",
+        )
+        self.assertEqual([500], [time for time, _ in samples])
+        self.assertEqual("L/100km", samples[0][1]["fuelUnit"])
+        self.assertEqual({}, loss)
+
     def events(self, *lines):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory, "can.txt")
@@ -25,6 +40,18 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual(123, old[0][0])
         self.assertEqual(123, new[0][0])
 
+    def test_relative_clock_uses_each_recording_start_and_never_adds_queue_delay(self):
+        _, samples, gps, *_ = self.events(
+            "+0ms SESSION_START",
+            "+1ms diagnosticSessionId=abc startedAtElapsedMs=20000",
+            "+100ms queueDelayMs=900 PSA_TRIP_SAMPLE instFuelSample=6",
+            "+101ms GPS_SAMPLE sampleElapsedMs=20101 speedKmh=40",
+            "+0ms SESSION_START",
+            "+200ms PSA_TRIP_SAMPLE instFuelSample=5",
+        )
+        self.assertEqual([200, 20100], [t for t, _ in samples])
+        self.assertEqual(20101, gps[0][0])
+
     def test_wall_clock_and_sample_clock_remain_supported(self):
         trips, samples, *_ = self.events(
             "01:02:03.004 CALLBACK_DASHBOARD speed=0",
@@ -34,9 +61,6 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual(777, samples[0][0])
 
     def test_gap_summary_counts_only_intervals_within_each_session(self):
-        import contextlib
-        import io
-
         lines = []
         for start_ms, gap_ms, low_speed in [(1000, 4100, 20), (30_000, 5200, 30)]:
             lines.append("+0ms SESSION_START")
@@ -77,9 +101,6 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual("L/100km", samples[0][1]["fuelUnit"])
 
     def test_oem_average_report_keeps_zeros_separate_from_positive_and_invalid_values(self):
-        import contextlib
-        import io
-
         trips, samples, gps, *_ = self.events(
             "+1000ms PSA_TRIP_SAMPLE avgFuelSample=0.0",
             "+2000ms PSA_TRIP_SAMPLE avgFuelSample=5.8",
@@ -95,9 +116,6 @@ class EventTimestampTest(unittest.TestCase):
         self.assertIn("Positive OEM average fuel: 2; range 5.8..6.2", output.getvalue())
 
     def test_oem_average_falls_back_to_trip_state_per_session(self):
-        import contextlib
-        import io
-
         trips, samples, gps, *_ = self.events(
             "+0ms SESSION_START",
             "+1000ms PSA_TRIP avgFuel=12.0 instFuel=4.8",
@@ -129,6 +147,43 @@ class EventTimestampTest(unittest.TestCase):
 
 
 class EstimatedConsumptionTest(unittest.TestCase):
+    def test_one_fix_cannot_supply_both_ends_of_a_moving_interval(self):
+        first = self.pair(1000, 6)
+        self.assertEqual([], fuel_telemetry.estimated_consumption([first, (2000, first[1], first[2])]))
+
+    def test_verified_endpoints_do_not_bridge_a_stop_or_a_hole_in_gps_coverage(self):
+        rows = [(at, {"instFuelSample": "6", "fuelUnit": "L/100km"}) for at in (1000, 5000)]
+        for middle, expected in [([], False), ([0], False), ([60, 0], False), ([60], True)]:
+            with self.subTest(middle=middle):
+                fixes = [(1000, 60)] + [(3000, speed) for speed in middle] + [(5000, 60)]
+                gps = [(at, speed, {"fixAgeMs": "0", "accuracyM": "2", "provider": "gps",
+                                   "fixElapsedMs": str(at)}) for at, speed in fixes]
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    fuel_telemetry.summarize([], rows, gps, 1000)
+                self.assertEqual(expected, "Estimated average fuel: 6.00" in output.getvalue())
+
+    def test_implausible_speed_or_inconsistent_fix_clock_cannot_verify_a_pair(self):
+        for speed, fix in [(301, 1000), (50, 1001), (50, 900)]:
+            with self.subTest(speed=speed, fix=fix):
+                gps = [(1000, speed, {"sampleElapsedMs": "1000", "fixAgeMs": "0",
+                                      "accuracyM": "1", "provider": "gps", "fixElapsedMs": str(fix)})]
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    fuel_telemetry.summarize([], [(1000, {})], gps, 1000)
+                self.assertIn("quality/timing-verified GPS: 0", output.getvalue())
+
+    def test_unavailable_explains_units_and_gps_separately_and_excludes_sentinel(self):
+        for unit, reason in [("unknown", "no confirmed L/100km unit"), ("L/100km", "no verified GPS pairs")]:
+            rows = [(at, {"instFuelSample": value, "avgFuelSample": value, "fuelUnit": unit})
+                    for at, value in enumerate(("6", "6553.5"))]
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                fuel_telemetry.summarize([], rows, [], 1000)
+            self.assertIn(reason, output.getvalue())
+            self.assertIn("Positive OEM average fuel: 1; range 6..6", output.getvalue())
+            self.assertIn("Nonnegative instFuelSample: 1; range 6.0..6.0", output.getvalue())
+
     def pair(self, at, consumption, speed=60, unit="L/100km", session=0, source="PSA_TRIP_SAMPLE"):
         fields = {"instFuelSample": str(consumption), "fuelUnit": unit,
                   "_session": session, "_source": source}
@@ -171,8 +226,6 @@ class EstimatedConsumptionTest(unittest.TestCase):
             self.assertEqual([], fuel_telemetry.estimated_consumption([self.pair(0, 5), changed]))
 
     def test_summary_requires_verified_gps_and_reports_partial_estimate(self):
-        import contextlib
-        import io
         rows = [(0, {"instFuelSample": "5", "fuelUnit": "L/100km"}),
                 (1000, {"instFuelSample": "5", "fuelUnit": "L/100km"})]
         for quality, available in [({}, False),
@@ -187,8 +240,6 @@ class EstimatedConsumptionTest(unittest.TestCase):
             self.assertIn("estimated/partial, excludes idle" if available else "Estimated average fuel: unavailable", output.getvalue())
 
     def test_can_loss_does_not_hide_a_separate_clean_sessions_estimate(self):
-        import contextlib
-        import io
         for clean_tag, clean_field in [("PSA_TRIP_SAMPLE", "instFuelSample"), ("PSA_TRIP", "instFuel")]:
             with self.subTest(clean_tag=clean_tag):
                 lines = []
@@ -213,8 +264,6 @@ class EstimatedConsumptionTest(unittest.TestCase):
                 self.assertNotIn("Estimated average fuel: 5.00 L/100km", output.getvalue())
 
     def test_exploratory_pairing_does_not_borrow_gps_from_another_session(self):
-        import contextlib
-        import io
         trips, samples, gps, summaries, loss = EventTimestampTest().events(
             "12:00:00.000 +0ms SESSION_START",
             "12:00:00.001 +1000ms GPS_SAMPLE speedKmh=60 fixElapsedMs=1000 fixAgeMs=1 accuracyM=5 provider=gps",
@@ -229,8 +278,6 @@ class EstimatedConsumptionTest(unittest.TestCase):
         self.assertIn("Pairs with GPS >30 km/h: 1", output.getvalue())
 
     def test_session_marker_resets_contract_and_prevents_cross_session_pairing(self):
-        import contextlib
-        import io
         rows = EventTimestampTest().events(
             "12:00:00.000 +0ms SESSION_START",
             "12:00:00.001 +1ms FUEL_CONTRACT fuelUnit=L/100km",
@@ -247,6 +294,61 @@ class EstimatedConsumptionTest(unittest.TestCase):
 
 
 class ObdComparisonTest(unittest.TestCase):
+    def test_identity_rejects_malformed_and_spliced_recordings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd.txt")
+            for content in ("diagnosticSessionId= startedAtElapsedMs=1",
+                            "diagnosticSessionId=x startedAtElapsedMs=--",
+                            "diagnosticSessionId=x diagnosticSessionId=y startedAtElapsedMs=1",
+                            "SESSION_START\ndiagnosticSessionId=x startedAtElapsedMs=1\nSESSION_START",
+                            "diagnosticSessionId=x startedAtElapsedMs=1\ndiagnosticSessionId=y"):
+                with self.subTest(content=content):
+                    path.write_text(content, encoding="utf-8")
+                    self.assertIsNone(fuel_telemetry.recording_identity(path))
+
+    def test_obd_gap_and_impossible_decoded_pid_values_break_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd.txt")
+            rows = ["OBD_GAP state=start sampleElapsedMs=1500"]
+            for pid, unit, maximum in (("010D", "km/h", 255), ("015E", "L/h", 3276.75),
+                                      ("0110", "g/s", 655.35), ("0150", "g/s", 2550)):
+                for t, value in [(1000, maximum), (2000, maximum), (3000, maximum + 1)]:
+                    rows.append(f"OBD_PID pid={pid} sampleElapsedMs={t} status=ok value={value} unit={unit}")
+            path.write_text("\n".join(rows), encoding="utf-8")
+            channels, *_ = fuel_telemetry.read_obd(path)
+        self.assertEqual((0, 0, 0), fuel_telemetry.obd_average(channels, 1000))
+        for pid in ("010D", "015E", "0110", "0150"):
+            self.assertIsNotNone(channels[pid][0][1])
+            self.assertIsNone(channels[pid][-1][1])
+
+    def test_cli_obd_only_supports_automatic_recordings_without_inventing_can(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd.txt")
+            path.write_text("SESSION_START schema=1\ndiagnosticSessionId=x startedAtElapsedMs=10 sources=OBD\n" +
+                "".join(f"OBD_PID pid=010D sampleElapsedMs={t} status=ok value=60 unit=km/h\n"
+                        f"OBD_PID pid=015E sampleElapsedMs={t} status=ok value=3 unit=L/h\n"
+                        for t in (1000, 2000, 3000)), encoding="utf-8")
+            command = [sys.executable, str(MODULE), "--obd-log", str(path)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIn("OBD-only average: 5.00 L/100km", result.stdout)
+            self.assertNotIn("CAN vs OBD", result.stdout)
+            self.assertNotIn("Logged PSA_TRIP", result.stdout)
+
+    def test_obd_only_explains_missing_direct_fuel_without_assuming_a_diesel_calibration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd.txt")
+            path.write_text("diagnosticSessionId=x startedAtElapsedMs=10\n" +
+                "".join(f"OBD_PID pid=010D sampleElapsedMs={t} status=ok value=60 unit=km/h\n"
+                        f"OBD_PID pid=0110 sampleElapsedMs={t} status=ok value=10 unit=g/s\n"
+                        for t in (1000, 2000)), encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                fuel_telemetry.summarize_obd(None, path, 1000)
+            self.assertIn("OBD-only average: unavailable (no usable fuel rate", output.getvalue())
+            self.assertIn("MAF was captured", output.getvalue())
+            self.assertNotIn("OBD fuel source: MAF", output.getvalue())
+
     def test_matched_totals_exclude_speed_crossing_the_threshold_at_a_boundary(self):
         samples = [(at, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for at in (1000, 2000)]
         channels = {"010D": [(1000, 40), (1700, 40), (2300, 10)],
@@ -483,8 +585,6 @@ class ObdComparisonTest(unittest.TestCase):
         self.assertIn("CAN vs OBD averages: unavailable (CAN and OBD logger loss", both_lost)
 
     def test_compare_launcher_interval_reports_window_and_unavailable_reason(self):
-        import contextlib
-        import io
         can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
                (2000, {"fuelUnit": "L/100km", "instFuelSample": "8"})]
         channels = {"010D": [(1000, 25.0), (2000, 25.0)], "015E": [(1000, 2.0), (2000, 2.0)]}
@@ -501,8 +601,6 @@ class ObdComparisonTest(unittest.TestCase):
         self.assertIn("unavailable", out_bad.getvalue())
 
     def test_compare_launcher_interval_handles_idle_stop_and_rejects_bad_epoch_or_drop(self):
-        import contextlib
-        import io
         can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in (1000, 2000, 3000)]
         channels = {"010D": [(1000, 0.0), (2000, 36.0), (3000, 36.0)],
                     "015E": [(1000, 1.0), (2000, 3.0), (3000, 3.0)]}
@@ -593,8 +691,6 @@ class ObdComparisonTest(unittest.TestCase):
         self.assertIn("WARNING: PID 0150 reported positive MAF scale limit (500 g/s)", output)
 
     def test_boundary_zero_speed_marks_can_liters_incomplete_and_fails_closed(self):
-        import contextlib
-        import io
         can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "100.0"}),
                (2000, {"fuelUnit": "L/100km", "instFuelSample": "8.0"})]
         channels = {"010D": [(900, 0.0), (1100, 36.0), (2000, 36.0)],
@@ -680,8 +776,6 @@ class ObdComparisonTest(unittest.TestCase):
         self.assertFalse(fuel_telemetry.is_nonnegative_finite(int("9" * 4000)))
         self.assertIsNone(fuel_telemetry.number(10**400))
         self.assertIsNone(fuel_telemetry.number(True))
-        import contextlib
-        import io
         out_huge = io.StringIO()
         with contextlib.redirect_stdout(out_huge):
             fuel_telemetry.compare_launcher_interval(
@@ -728,8 +822,6 @@ class ObdComparisonTest(unittest.TestCase):
         self.assertIn("WARNING: PID 0150 MAF scale limit is missing, failed, or skipped", output)
 
     def test_summarize_obd_without_speed_samples_does_not_raise_keyerror(self):
-        import contextlib
-        import io
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory, "obd_no_speed.txt")
             path.write_text(

@@ -3,6 +3,7 @@ import contextlib
 import io
 import tempfile
 import struct
+from itertools import chain, repeat
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -103,6 +104,12 @@ class MusicBenchmarkTest(unittest.TestCase):
         self.assertEqual({"frames": 20, "janky_frames": 4, "p90_ms": 20, "p99_ms": 70, "jank_pct": 20.0}, summary)
         with self.assertRaises(ValueError):
             bench.frame_summary("unavailable")
+
+    def test_graphics_rejects_mixed_windows_and_impossible_jank_counts(self):
+        for output in ("Total frames rendered: 2\nJanky frames: 3",
+                       "Total frames rendered: 10\nTotal frames rendered: 20\nJanky frames: 1"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                bench.frame_summary(output)
 
     def test_preference_write_checks_adb_failure_and_readback(self):
         adb = bench.Adb("adb", "emulator-5554")
@@ -227,6 +234,18 @@ class MusicBenchmarkTest(unittest.TestCase):
             self.assertEqual([("shared_prefs/launcher_prefs_profile_papa.xml", original)], writes)
             self.assertIn(("input", "keyevent", "127"), calls)
             self.assertIn('"restored": true', Path(args.output).read_text())
+
+            args.output = f"{directory}/ignored-key.json"
+            ignored_pause = Mock(side_effect=chain([(2, 100)], repeat((3, 100))))
+            with patch.object(bench, "Adb", FakeAdb), patch.object(FakeAdb, "playback", ignored_pause), \
+                    patch.object(bench, "measure", return_value={"mean_cpu": {}}), \
+                    patch.object(tempfile, "tempdir", directory), \
+                    patch.object(bench.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "playback"):
+                    bench.run(args)
+            self.assertIn('"restored": false', Path(args.output).read_text())
+            recovery, = Path(directory).glob("bl-music-prefs-*")
+            self.assertEqual(original, (recovery / "launcher_prefs_profile_papa.xml").read_bytes())
 
 
 if __name__ == "__main__":

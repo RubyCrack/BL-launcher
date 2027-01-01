@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyse CAN fuel telemetry and optionally compare an OBD recording of the same session."""
+"""Analyse CAN or OBD fuel telemetry, or compare both logs from the same recording."""
 
 import argparse
 import bisect
@@ -9,9 +9,10 @@ import pathlib
 import re
 
 
+HEADER = r"^(?:\d{2}:\d{2}:\d{2}\.\d{3} )?(?:\+(\d+)ms(?: queueDelayMs=\d+)? )?"
 EVENT = re.compile(
-    r"(?:\+(\d+)ms(?: queueDelayMs=\d+)? )?"
-    r"(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY|LOGGER_BACKPRESSURE|LOGGER_QUEUE) (.*)"
+    HEADER + r"(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY|"
+             r"LOGGER_BACKPRESSURE|LOGGER_QUEUE|FUEL_CONTRACT|SESSION_START|diagnosticSessionId)(?=[ =]|$)(.*)"
 )
 WALL_TIME = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
 FIELD = re.compile(r"(?:^|(?<=\s))(\w+)=(\S+)")
@@ -22,6 +23,10 @@ LEGACY_DASHBOARD_FIELDS = {
     "speed": "speedKmh",
 }
 INT_MIN_VALUE = str(-(2**31))
+# Units and upper bounds of the decoded fields in ObdMode01Pid.
+OBD_CHANNELS = {"015E": ("L/h", 65535 / 20), "010D": ("km/h", 255),
+                "0110": ("g/s", 65535 / 100), "0150": ("g/s", 2550)}
+GPS_GAP_MS = 3000
 
 
 def nonnegative_int(value):
@@ -85,22 +90,27 @@ def read_events(path):
     previous_wall_ms = None
     fuel_contract = {}
     session = 0
+    start_ms = 0
     with path.open(encoding="utf-8", errors="replace") as log:
         for line in log:
-            if re.search(r"\bSESSION_START\b", line):
+            event = EVENT.match(line)
+            if event is None:
+                continue
+            event_type = event.group(2)
+            if event_type == "SESSION_START":
                 session += 1
+                start_ms = 0
                 fuel_contract = {}
                 wall_day_offset_ms = 0
                 previous_wall_ms = None
                 continue
-            if " FUEL_CONTRACT " in line:
-                fuel_contract = dict(FIELD.findall(line.split(" FUEL_CONTRACT ", 1)[1]))
+            if event_type == "diagnosticSessionId":
+                start_ms = nonnegative_int(dict(FIELD.findall(line)).get("startedAtElapsedMs")) or 0
                 continue
-            event = EVENT.search(line)
-            if event is None:
-                continue
-            event_type = event.group(2)
             event_fields = dict(FIELD.findall(event.group(3)))
+            if event_type == "FUEL_CONTRACT":
+                fuel_contract = event_fields
+                continue
             if event_type in ("LOGGER_BACKPRESSURE", "LOGGER_QUEUE"):
                 record_dropped(event_type, event_fields, backpressure, queue_totals, session)
                 continue
@@ -115,6 +125,7 @@ def read_events(path):
                 elapsed_ms = nonnegative_int(event.group(1))
                 if elapsed_ms is None:
                     continue
+                elapsed_ms += start_ms
             else:
                 clock = WALL_TIME.match(line)
                 if clock is None:
@@ -175,43 +186,40 @@ def nearest_sample(samples, times, elapsed_ms, max_delta_ms, eligible=lambda _: 
     return nearest
 
 
-def estimated_consumption(pairs):
+def estimated_consumption(pairs, gps_index=None):
     """Integrate only covered moving intervals; never bridge missing/invalid samples."""
-    keyed = [
-        ((fields.get("_session", 0), fields.get("_source", "PSA_TRIP_SAMPLE")), at_ms, fields, fix)
-        for at_ms, fields, fix in pairs
-    ]
-    entries = []
-    for key, at_ms, fields, fix in keyed:
-        consumption = valid_can_consumption(fields)
-        speed = number(fix[1]) if fix is not None else None
-        valid = consumption is not None and speed is not None and fix[2].get("_session", 0) == key[0]
-        entries.append(((key, at_ms), (consumption, speed) if valid else None))
-    values_by_time = unique_values(entries)
+    def observations():
+        for at_ms, fields, fix in pairs:
+            key = fields.get("_session", 0), fields.get("_source", "PSA_TRIP_SAMPLE")
+            consumption = valid_can_consumption(fields)
+            speed = number(fix[1]) if fix is not None else None
+            valid = (consumption is not None and speed is not None and 0 < speed <= 300
+                     and fix[2].get("_session", 0) == key[0])
+            yield (key, at_ms), (consumption, speed, fix[0]) if valid else None
+
     totals = {}
     previous_by_key = {}
-    seen = set()
-    for key, at_ms, _, _ in keyed:
-        if (key, at_ms) in seen:
-            continue
-        seen.add((key, at_ms))
-        value = values_by_time[(key, at_ms)]
+    for (key, at_ms), value in unique_values(observations()).items():
         if value is None:
             previous_by_key.pop(key, None)
             continue
-        consumption, speed = value
+        consumption, speed, fix_ms = value
         previous = previous_by_key.get(key)
-        if previous is not None:
-            old_ms, old_consumption, old_speed = previous
-            elapsed = at_ms - old_ms
-            if 0 < elapsed <= 5000:
-                hours = elapsed / 3_600_000
-                distance = (old_speed + speed) / 2 * hours
-                if old_speed > 0 and speed > 0 and distance > 0:
-                    liters = (old_consumption * old_speed + consumption * speed) / 2 * hours / 100
-                    covered_km, covered_liters = totals.get(key, (0.0, 0.0))
-                    totals[key] = (covered_km + distance, covered_liters + liters)
-        previous_by_key[key] = (at_ms, consumption, speed)
+        previous_by_key[key] = (at_ms, consumption, speed, fix_ms)
+        if previous is None:
+            continue
+        old_ms, old_consumption, old_speed, old_fix = previous
+        if not 0 < at_ms - old_ms <= 5000 or fix_ms <= old_fix:
+            continue
+        # GPS has its own cadence. Pairing tolerance only controls CAN-to-fix alignment.
+        if gps_index is not None and not channel_continuous(
+                *gps_index[key[0]], old_fix, fix_ms, old_ms, at_ms, GPS_GAP_MS // 2, lambda v: 0 < v <= 300):
+            continue
+        hours = (at_ms - old_ms) / 3_600_000
+        distance = (old_speed + speed) / 2 * hours
+        liters = (old_consumption * old_speed + consumption * speed) / 2 * hours / 100
+        covered_km, covered_liters = totals.get(key, (0.0, 0.0))
+        totals[key] = (covered_km + distance, covered_liters + liters)
     return [(key, distance, liters, 100 * liters / distance)
             for key, (distance, liters) in totals.items()]
 
@@ -252,10 +260,12 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
             usable_gps.append(sample)
         if age_status == "valid" and accuracy_status == "valid" and provider == "gps":
             fix_ms = nonnegative_int(sample[2].get("fixElapsedMs"))
-            if fix_ms is not None:
-                verified_fixes.append((fix_ms, sample[1], sample[2]))
-            else:
+            if fix_ms is None:
                 quality_counts["fix_clock_missing"] += 1
+            elif "sampleElapsedMs" in sample[2] and sample[0] - fix_ms != nonnegative_int(sample[2]["fixAgeMs"]):
+                quality_counts["fix_clock_invalid"] += 1
+            elif sample[1] <= 300:
+                verified_fixes.append((fix_ms, sample[1], sample[2]))
     def index_gps_by_session(fixes):
         grouped = collections.defaultdict(list)
         for sample in sorted(fixes, key=lambda row: row[0]):
@@ -270,7 +280,7 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
                      and row[1].get("_session", 0) not in sessions_with_samples]
     observations = sorted(fuel_samples + trip_fallback, key=lambda row: row[0])
     paired = []
-    verified_pairs = []
+    verified_count = 0
     estimate_pairs = []
     for elapsed_ms, fields in observations:
         session = fields.get("_session", 0)
@@ -282,16 +292,9 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
         verified = nearest_sample(fixes, fix_times, elapsed_ms, max_delta_ms)
         estimate_pairs.append((elapsed_ms, fields, verified))
         if verified is not None:
-            verified_pairs.append((elapsed_ms, fields, verified))
+            verified_count += 1
 
-    valid_fuel = []
-    for _, fields in observations:
-        try:
-            value = float(fields.get("instFuelSample", "nan"))
-            if 0 <= value < float("inf"):
-                valid_fuel.append(value)
-        except ValueError:
-            pass
+    valid_fuel = [v for _, fields in observations if (v := decoded_fuel(fields.get("instFuelSample"))) is not None]
 
     moving = [row for row in paired if row[2][1] > 30.0]
     suppressed = reported_count(trips, "suppressed")
@@ -313,7 +316,7 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
         f"quality/timing-verified GPS: {len(verified_fixes)}"
     )
     gps_gaps = session_gaps((elapsed_ms, fields) for elapsed_ms, _, fields in gps)
-    print(f"GPS gaps >3000 ms: {sum(gap > 3000 for gap in gps_gaps)}; max: {max(gps_gaps, default=0)} ms")
+    print(f"GPS gaps >{GPS_GAP_MS} ms: {sum(gap > GPS_GAP_MS for gap in gps_gaps)}; max: {max(gps_gaps, default=0)} ms")
     print(f"GPS_RATE_SUMMARY windows (not paired): {gps_rate_summaries}")
     print(
         "GPS quality: "
@@ -324,21 +327,22 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
         f"GPS provider: gps={quality_counts['provider_gps']} "
         f"network={quality_counts['provider_network']} "
         f"unknown={quality_counts['provider_unknown']}; "
-        f"qualified fixes without monotonic time={quality_counts['fix_clock_missing']}"
+        f"qualified fixes without monotonic time={quality_counts['fix_clock_missing']}; "
+        f"inconsistent fix clocks={quality_counts['fix_clock_invalid']}"
     )
     print(f"Pairs within {max_delta_ms} ms: {len(paired)}")
     print(
         f"Quality/timing-verified pairs (GPS fix time, age <=2000 ms, accuracy <=30 m): "
-        f"{len(verified_pairs)}"
+        f"{verified_count}"
     )
     print(f"CAN speed explicitly unknown: {sum(fields.get('speedKmh') == '--' for _, fields in observations)}")
     print(f"CAN speed field absent: {sum('speedKmh' not in fields for _, fields in observations)}")
     print(f"trip1Km=9999: {sum(fields.get('trip1Km') == '9999' for _, fields in trips)}")
     sampled_averages = [fields for _, fields in fuel_samples if "avgFuelSample" in fields]
     sessions_with_sampled_averages = {fields.get("_session", 0) for fields in sampled_averages}
-    oem_averages = [number(fields["avgFuelSample"]) for fields in sampled_averages]
+    oem_averages = [decoded_fuel(fields["avgFuelSample"]) for fields in sampled_averages]
     oem_averages.extend(
-        number(fields["avgFuelSample"]) for _, fields in trips
+        decoded_fuel(fields["avgFuelSample"]) for _, fields in trips
         if "avgFuelSample" in fields and fields.get("_session", 0) not in sessions_with_sampled_averages
     )
     if oem_averages:
@@ -370,27 +374,53 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
         sessions = ", ".join(str(session) for session in sorted(loss_by_session))
         print(f"CAN logger backpressure: dropped={sum(loss_by_session.values())} lines")
         print(f"Estimated average fuel: unavailable (CAN logger loss has no sample timestamps; sessions={sessions})")
-    estimates = estimated_consumption(sorted(
+    estimates = estimated_consumption(
         (pair for pair in estimate_pairs if pair[1].get("_session", 0) not in loss_by_session),
-        key=lambda pair: pair[1].get("_session", 0),
-    ))
+        verified_by_session)
     if not estimates and not loss_by_session:
-        print("Estimated average fuel: unavailable (insufficient covered moving intervals)")
-    for (session, source), distance, liters, average in estimates:
+        if not observations:
+            reason = "no CAN fuel samples"
+        elif not any(fields.get("fuelUnit") == "L/100km" for _, fields in observations):
+            reason = "no confirmed L/100km unit"
+        elif not any(valid_can_consumption(fields) is not None for _, fields in observations):
+            reason = "no valid CAN consumption readings"
+        elif not verified_count:
+            reason = "no verified GPS pairs"
+        else:
+            reason = "insufficient covered moving intervals"
+        print(f"Estimated average fuel: unavailable ({reason})")
+    for (session, source), distance, liters, average in sorted(estimates):
         print(f"Estimated average fuel: {average:.2f} L/100km; covered={distance:.6f} km; "
               f"estimatedFuel={liters:.6f} L; session={session} source={source}; "
               "estimated/partial, excludes idle; physical accuracy remains unvalidated")
 
 
 def recording_identity(path):
-    identity = set()
+    identity = None
+    started = False
     with path.open(encoding="utf-8", errors="replace") as log:
         for line in log:
-            if "diagnosticSessionId=" in line:
+            if "SESSION_START" not in line and "diagnosticSessionId=" not in line:
+                continue
+            event = EVENT.match(line)
+            if event is None:
+                continue
+            if event.group(2) == "SESSION_START":
+                if started or identity is not None:
+                    return None
+                started = True
+            if event.group(2) == "diagnosticSessionId":
+                if line.count("diagnosticSessionId=") != 1 or line.count("startedAtElapsedMs=") != 1:
+                    return None
                 fields = dict(FIELD.findall(line))
-                if "startedAtElapsedMs" in fields:
-                    identity.add((fields["diagnosticSessionId"], fields["startedAtElapsedMs"]))
-    return next(iter(identity)) if len(identity) == 1 else None
+                session = fields.get("diagnosticSessionId", "")
+                start = fields.get("startedAtElapsedMs")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session) or nonnegative_int(start) is None:
+                    return None
+                if identity is not None:
+                    return None
+                identity = session, start
+    return identity
 
 
 def number(value):
@@ -403,11 +433,13 @@ def number(value):
         return None
 
 
-def valid_can_consumption(fields):
-    if fields.get("fuelUnit") != "L/100km":
-        return None
-    value = number(fields.get("instFuelSample"))
+def decoded_fuel(raw):
+    value = number(raw)
     return value if value is not None and value <= 6553.4 else None
+
+
+def valid_can_consumption(fields):
+    return decoded_fuel(fields.get("instFuelSample")) if fields.get("fuelUnit") == "L/100km" else None
 
 
 def read_obd(path):
@@ -423,7 +455,8 @@ def read_obd(path):
             if tag in ("LOGGER_BACKPRESSURE", "LOGGER_QUEUE"):
                 record_dropped(tag, dict(FIELD.findall(raw_line)), backpressure, queue_totals)
                 continue
-            if tag not in ("OBD_PID", "FUEL_AVERAGE_DISPLAY", "OBD_STATE", "OBD_POWER", "OBD_CONNECTION", "FUEL_COMPARISON_AVERAGE", "OBD_SCALE_LIMIT_SKIPPED"):
+            if tag not in ("OBD_PID", "FUEL_AVERAGE_DISPLAY", "OBD_STATE", "OBD_POWER", "OBD_GAP",
+                           "OBD_CONNECTION", "FUEL_COMPARISON_AVERAGE", "OBD_SCALE_LIMIT_SKIPPED"):
                 continue
             fields = dict(FIELD.findall(raw_line))
             time = nonnegative_int(fields.get("sampleElapsedMs"))
@@ -437,7 +470,7 @@ def read_obd(path):
                 if fields.get("stage") != "LIVE":
                     channels["discontinuity"].append((time, None))
                 continue
-            if tag in ("OBD_POWER", "OBD_CONNECTION"):
+            if tag in ("OBD_POWER", "OBD_CONNECTION", "OBD_GAP"):
                 channels["discontinuity"].append((time, None))
                 continue
             if tag == "FUEL_COMPARISON_AVERAGE":
@@ -451,9 +484,10 @@ def read_obd(path):
             if latency is not None:
                 latencies[pid].append(latency)
             value = number(fields.get("value")) if fields.get("status") == "ok" else None
-            expected_unit = {"015E": "L/h", "010D": "km/h", "0110": "g/s", "0150": "g/s"}.get(pid)
-            if expected_unit is not None:
-                channels[pid].append((time, value if fields.get("unit") == expected_unit else None))
+            if pid in OBD_CHANNELS:
+                unit, maximum = OBD_CHANNELS[pid]
+                valid = value is not None and value <= maximum and fields.get("unit") == unit
+                channels[pid].append((time, value if valid else None))
     total_dropped = max(backpressure[0], queue_totals[0])
     if total_dropped:
         channels["backpressure_dropped"] = [(0, total_dropped)]
@@ -530,17 +564,17 @@ def channel_continuous(channel, times, first, last, start, end, max_delta_ms, va
     # Both endpoints were matched. Internal samples must cover the whole interval without gaps or conflicts.
     lower = min(start, first, last)
     upper = max(end, first, last)
-    window = channel[bisect.bisect_left(times, lower):bisect.bisect_right(times, upper)]
-    values_by_time = {}
-    for time, value in window:
+    previous_time = previous_value = None
+    for index in range(bisect.bisect_left(times, lower), bisect.bisect_right(times, upper)):
+        time, value = channel[index][:2]
         if not valid(value):
             return False
-        if time in values_by_time and values_by_time[time] != value:
-            return False
-        values_by_time[time] = value
-    for (left, _), (right, _) in zip(window, window[1:]):
-        if max(start, left + max_delta_ms) < min(end, right - max_delta_ms):
-            return False
+        if previous_time is not None:
+            if time == previous_time and value != previous_value:
+                return False
+            if max(start, previous_time + max_delta_ms) < min(end, time - max_delta_ms):
+                return False
+        previous_time, previous_value = time, value
     return True
 
 
@@ -744,6 +778,27 @@ def fuel_rate_from_maf(channels, air_fuel_ratio, fuel_density):
     return direct, None
 
 
+def summarize_matched(can_samples, channels, max_delta_ms, can_dropped):
+    pairs, distance, can_liters, obd_liters, coverage = compare_obd(can_samples, channels, max_delta_ms, can_dropped)
+    if pairs:
+        mean_difference = sum(abs(can - obd) for _, can, obd, _ in pairs) / len(pairs)
+        signed_difference = sum(obd - can for _, can, obd, _ in pairs) / len(pairs)
+        print(f"CAN vs OBD instant: {len(pairs)} pairs, mean absolute difference={mean_difference:.2f} L/100km")
+        print(f"  Mean signed difference (OBD minus CAN)={signed_difference:+.2f} L/100km; speed >30 km/h")
+        print(f"  Maximum pairing offset={max(offset for _, _, _, offset in pairs)} ms")
+    else:
+        print("CAN vs OBD instant: unavailable (requires fresh OBD speed >30 km/h and fuel rate, and CAN in L/100km)")
+    if reason := logger_loss_reason(can_dropped, channels):
+        print(f"CAN vs OBD averages: unavailable ({reason})")
+    elif distance:
+        can_label = "unavailable" if can_liters is None else f"{100 * can_liters / distance:.2f}"
+        print(f"Matched moving averages: CAN={can_label}, OBD={100 * obd_liters / distance:.2f} L/100km; "
+              f"covered={distance:.3f} km from t={coverage[0][0]} to t={coverage[-1][1]} ms, "
+              "speed >30 km/h; excludes gaps and idle")
+    else:
+        print("CAN vs OBD averages: unavailable (insufficient overlapping moving intervals)")
+
+
 def summarize_obd(can_samples, path, max_delta_ms, air_fuel_ratio=None, fuel_density=None, *, can_dropped=0):
     channels, display, latencies, comparisons = read_obd(path)
     fuel_series, basis = fuel_rate_from_maf(channels, air_fuel_ratio, fuel_density)
@@ -765,37 +820,30 @@ def summarize_obd(can_samples, path, max_delta_ms, air_fuel_ratio=None, fuel_den
     for pid, values in sorted(latencies.items()):
         ordered = sorted(values)
         print(f"OBD {pid}: {len(values)} exchanges, p50 latency={ordered[(len(values) - 1) // 2]:.0f} ms, max={ordered[-1]:.0f} ms")
-    pairs, distance, can_liters, obd_liters, coverage = compare_obd(can_samples, effective_channels, max_delta_ms, can_dropped)
-    if pairs:
-        mean_difference = sum(abs(can - obd) for _, can, obd, _ in pairs) / len(pairs)
-        signed_difference = sum(obd - can for _, can, obd, _ in pairs) / len(pairs)
-        print(f"CAN vs OBD instant: {len(pairs)} pairs, mean absolute difference={mean_difference:.2f} L/100km")
-        print(f"  Mean signed difference (OBD minus CAN)={signed_difference:+.2f} L/100km; speed >30 km/h")
-        print(f"  Maximum pairing offset={max(offset for _, _, _, offset in pairs)} ms")
-    else:
-        print("CAN vs OBD instant: unavailable (requires fresh OBD speed >30 km/h and fuel rate, and CAN in L/100km)")
-    if reason := logger_loss_reason(can_dropped, channels):
-        print(f"CAN vs OBD averages: unavailable ({reason})")
-    elif distance:
-        can_label = "unavailable" if can_liters is None else f"{100 * can_liters / distance:.2f}"
-        print(f"Matched moving averages: CAN={can_label}, OBD={100 * obd_liters / distance:.2f} L/100km; "
-              f"covered={distance:.3f} km from t={coverage[0][0]} to t={coverage[-1][1]} ms, "
-              "speed >30 km/h; excludes gaps and idle")
-    else:
-        print("CAN vs OBD averages: unavailable (insufficient overlapping moving intervals)")
+    if can_samples is not None:
+        summarize_matched(can_samples, effective_channels, max_delta_ms, can_dropped)
     obd_distance, obd_liters, obd_ms = obd_average(effective_channels, max_delta_ms)
     if obd_distance:
         print(f"OBD-only average: {100 * obd_liters / obd_distance:.2f} L/100km; "
               f"covered={obd_distance:.3f} km, {obd_ms / 1000:.1f} s, fuel={obd_liters:.6f} L; "
               "includes covered idle, excludes gaps; coverage may differ from CAN")
     else:
-        print("OBD-only average: unavailable (insufficient covered distance or OBD logger loss)")
+        if obd_dropped:
+            reason = "OBD logger loss"
+        elif not any(value is not None for _, value in fuel_series):
+            reason = "no usable fuel rate from PID 015E or calibrated MAF"
+        elif not any(value is not None for _, value in channels.get("010D", [])):
+            reason = "no usable speed from PID 010D"
+        else:
+            reason = "insufficient covered distance"
+        print(f"OBD-only average: unavailable ({reason})")
     if display:
         _, latest = display[-1]
         print(f"Launcher average: {latest.get('average', '--')} L/100km; "
               f"historical={latest.get('historical', '--')}, accumulated distance={latest.get('distanceKm', '--')} km")
         print("The launcher average may include distance accumulated before this recording.")
-        compare_launcher_interval(can_samples, effective_channels, display, max_delta_ms, can_dropped)
+        if can_samples is not None:
+            compare_launcher_interval(can_samples, effective_channels, display, max_delta_ms, can_dropped)
     else:
         print("Launcher average: no display sample in this recording")
     if comparisons:
@@ -808,10 +856,11 @@ def summarize_obd(can_samples, path, max_delta_ms, air_fuel_ratio=None, fuel_den
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("log", type=pathlib.Path, help="CAN diagnostic log to inspect")
-    parser.add_argument("--obd-log", type=pathlib.Path, help="OBD diagnostic log from the same recording")
+    parser.add_argument("log", nargs="?", type=pathlib.Path, help="CAN diagnostic log to inspect")
+    parser.add_argument("--obd-log", type=pathlib.Path, help="OBD log, alone or with CAN from the same recording")
     parser.add_argument("--max-delta-ms", type=int, default=1000,
-                        help="maximum pairing offset in ms. OBD interpolation can use brackets up to twice this gap. "
+                        help="maximum pairing offset in ms. GPS estimates need distinct moving fixes with "
+                             f"gaps up to {GPS_GAP_MS} ms. OBD interpolation can use brackets up to twice this gap. "
                              "0 permits exact pairs only and disables OBD integration")
     parser.add_argument("--maf-air-fuel-ratio", type=float, help="mass ratio calibrated for the standard PID 0110 scale")
     parser.add_argument("--fuel-density-g-l", type=float, help="calibrated fuel density in g/L for a MAF estimate")
@@ -824,13 +873,20 @@ def main():
             parser.error("MAF estimation requires an OBD log, positive --maf-air-fuel-ratio and positive --fuel-density-g-l")
         if maf_factor(*calibration) is None:
             parser.error("MAF calibration product is outside the representable range")
-    if not args.log.is_file():
+    if args.log is None and args.obd_log is None:
+        parser.error("provide a CAN log or --obd-log")
+    if args.log is not None and not args.log.is_file():
         parser.error(f"log file not found: {args.log}")
     if args.obd_log is not None:
         if not args.obd_log.is_file():
             parser.error(f"OBD log file not found: {args.obd_log}")
-        identity = recording_identity(args.log)
-        if identity is None or identity != recording_identity(args.obd_log):
+        identity = recording_identity(args.obd_log)
+        if args.log is None:
+            if identity is None:
+                parser.error("expected a single OBD recording with a valid session ID and monotonic start")
+            summarize_obd(None, args.obd_log, args.max_delta_ms, *calibration)
+            return
+        if identity is None or identity != recording_identity(args.log):
             parser.error("CAN and OBD logs must contain the same recording ID and monotonic start")
     trips, fuel_samples, gps, gps_rate_summaries, loss_by_session = read_events(args.log)
     summarize(trips, fuel_samples, gps, args.max_delta_ms, gps_rate_summaries, loss_by_session)
