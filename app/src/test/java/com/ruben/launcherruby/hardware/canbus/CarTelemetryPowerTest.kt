@@ -2,6 +2,7 @@ package com.ruben.launcherruby.hardware.canbus
 
 import android.app.Application
 import android.content.Context
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
@@ -16,6 +17,8 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +40,72 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CarTelemetryPowerTest {
+    @Test fun displayFiltersSlowSpeedButHistoryKeepsTheOriginalSampleDuringPendingIo() = runTest {
+        Fixture(this).use { f ->
+            withFuelSamples(f) { sample ->
+                assertNull(sample(6f, 30.0))
+                advanceTimeBy(1_000)
+                assertEquals(9f, sample(9f, 60.0))
+                runCurrent()
+                assertEquals(8f, f.manager.averageConsumption!!.litersPer100Km, 0.001f)
+                advanceTimeBy(1_000)
+                assertEquals(14f, sample(14f, 60.0))
+                assertEquals(12f, sample(12f, 60.0))
+                runCurrent()
+                assertEquals(10f, f.manager.averageConsumption!!.litersPer100Km, 0.001f)
+            }
+        }
+    }
+
+    @Test fun switchingTelemetrySourceCutsAverageAndRejectsPendingSamples() = runTest {
+        Fixture(this).use { f ->
+            withFuelSamples(f) { sample ->
+                sample(6f, 60.0)
+                advanceTimeBy(1_000)
+                sample(6f, 60.0)
+                runCurrent()
+                f.manager.refreshTelemetrySource()
+                assertFalse(f.manager.averageConsumption!!.historical)
+                advanceTimeBy(1_000)
+                sample(30f, 60.0)
+                f.profile.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_ICAR)
+                f.manager.refreshTelemetrySource()
+                assertTrue(f.manager.averageConsumption!!.historical)
+                runCurrent()
+                assertEquals(6f, f.manager.averageConsumption!!.litersPer100Km, 0.001f)
+                f.profile.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTO)
+                f.manager.refreshTelemetrySource()
+                advanceTimeBy(1_000)
+                sample(8f, 60.0)
+                runCurrent()
+                assertTrue(f.manager.averageConsumption!!.historical)
+                advanceTimeBy(1_000)
+                sample(8f, 60.0)
+                runCurrent()
+                assertEquals(7f, f.manager.averageConsumption!!.litersPer100Km, 0.001f)
+            }
+        }
+    }
+
+    private fun withFuelSamples(f: Fixture, block: ((Float, Double) -> Float?) -> Unit) {
+        val native = nativeStateFlow()
+        val original = native.value
+        mockkObject(DispatcherProvider)
+        try {
+            every { DispatcherProvider.io } returns StandardTestDispatcher(f.test.testScheduler)
+            block { fuel, speed ->
+                val now = 10_000 + f.test.testScheduler.currentTime
+                native.value = NativeCanState(connected = true, fuelUnit = "L/100km",
+                    instantFuelSample = fuel, lastFuelSampleAtMs = now)
+                f.manager.sampleConsumptionForDisplay(now, 90.0, now, speed).reading?.litersPer100Km
+            }
+        } finally {
+            native.value = original
+            f.profile.remove(Prefs.Key.TELEMETRY_SOURCE)
+            unmockkObject(DispatcherProvider)
+        }
+    }
+
     @Test fun freshHeadlightCannotResurrectExpiredDoorOrTemperature() = runTest {
         Fixture(this).use { f ->
             f.manager.registrar()
@@ -399,6 +468,7 @@ class CarTelemetryPowerTest {
     private class Fixture(val test: TestScope) : AutoCloseable {
         private val context = RuntimeEnvironment.getApplication()
         private val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val profile = ProfilePrefsManager(context)
         val manager: CarTelemetryManager
         val connections = mockk<TelemetrySourceConnectionController>(relaxed = true)
         @Suppress("UNCHECKED_CAST")
@@ -410,7 +480,7 @@ class CarTelemetryPowerTest {
         init {
             power.value = McuState()
             prefs.edit().clear().commit()
-            manager = CarTelemetryManager(context, ProfilePrefsManager(context)) { 10_000 + test.testScheduler.currentTime }
+            manager = CarTelemetryManager(context, profile) { 10_000 + test.testScheduler.currentTime }
             every { connections.start() } returns true
             set("connectionController", connections)
             replaceScope()

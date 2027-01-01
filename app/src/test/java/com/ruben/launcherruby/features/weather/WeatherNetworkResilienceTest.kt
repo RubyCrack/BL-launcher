@@ -30,6 +30,85 @@ import java.net.UnknownHostException
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class WeatherNetworkResilienceTest {
+    @Test fun sleepWakeDuringConnectivityCheckCannotAdmitOldRequest() = runTest {
+        Fixture(this).use { f ->
+            f.onNetworkCheck = {
+                f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1)
+                f.power.value = f.power.value.copy(powerAwake = true)
+            }
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertTrue(f.calls.isEmpty())
+            assertFalse(f.apiClient.isInitialized())
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals(20, f.manager.state.value.tempCelsius)
+        }
+    }
+
+    @Test fun queuedRefreshCannotStartInAnotherPowerCycle() = runTest {
+        Fixture(this).use { f ->
+            f.manager.pedir(41.0, -3.0, true)
+            f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1)
+            f.power.value = f.power.value.copy(powerAwake = true)
+            runCurrent()
+            assertTrue(f.requests.isEmpty())
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals(1, f.requests.size)
+        }
+    }
+
+    @Test fun interruptedForecastCanRetryOnNormalResumeEvenIfNetworkReturnsLater() = runTest {
+        Fixture(this).use { f ->
+            f.hold = true
+            f.manager.pedirConPrefs()
+            runCurrent()
+            val old = f.calls.single()
+            f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1)
+            runCurrent()
+            verify(exactly = 1) { old.cancel() }
+            f.power.value = f.power.value.copy(powerAwake = true)
+            f.online = false
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals(1, f.calls.size)
+            f.online = true
+            f.hold = false
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals(2, f.calls.size)
+            assertEquals(20, f.manager.state.value.tempCelsius)
+            f.power.value = f.power.value.copy(powerRevision = 2)
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals("A published reading keeps its throttle after wake", 2, f.calls.size)
+        }
+    }
+
+    @Test fun cachedForecastKeepsItsOwnAgeAcrossClockCorrectionsAndNewerAttempts() = runTest {
+        Fixture(this).use { f ->
+            f.appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+                .putInt(WeatherCacheKeys.TEMP_CELSIUS, 18)
+                .putLong(WeatherCacheKeys.LAST_FETCH, f.wall - 3_540_000L)
+                .putLong(WeatherCacheKeys.LAST_ATTEMPT, f.wall)
+                .commit()
+            runCurrent()
+            assertEquals(18, f.manager.state.value.tempCelsius)
+            assertFalse(f.manager.state.value.stale)
+            f.wall += 7_200_000L
+            f.elapsed += 60_000L
+            f.manager.refrescarPreferencias()
+            runCurrent()
+            assertFalse(f.manager.state.value.stale)
+            f.wall -= 7_200_000L
+            f.elapsed++
+            f.manager.refrescarPreferencias()
+            runCurrent()
+            assertTrue(f.manager.state.value.stale)
+        }
+    }
+
     @Test fun powerOffBeforeResponseCannotPublishWhileTheObserverIsStillQueued() = runTest {
         Fixture(this).use { f ->
             f.beforeResponse = { f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1) }
@@ -280,6 +359,7 @@ class WeatherNetworkResilienceTest {
         var wall = com.ruben.launcherruby.core.time.ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 100_000_000L
         var elapsed = 100_000L
         var online = true
+        var onNetworkCheck: (() -> Unit)? = null
         var fail = false
         var hold = false
         var beforeResponse: () -> Unit = {}
@@ -312,7 +392,12 @@ class WeatherNetworkResilienceTest {
             if (futureAttempt) prefs.edit().putLong(WeatherCacheKeys.LAST_ATTEMPT, wall + 7_200_000L).commit()
             if (cached) prefs.edit().putInt(WeatherCacheKeys.TEMP_CELSIUS, 20)
                 .putLong(WeatherCacheKeys.LAST_FETCH, wall - 86_400_000L).commit()
-            every { connectivity.activeNetwork } answers { if (online) network else null }
+            every { connectivity.activeNetwork } answers {
+                val hook = onNetworkCheck
+                onNetworkCheck = null
+                hook?.invoke()
+                if (online) network else null
+            }
             every { connectivity.getNetworkCapabilities(network) } returns capabilities
             every { capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } returns true
             every { factory.newCall(any()) } answers {

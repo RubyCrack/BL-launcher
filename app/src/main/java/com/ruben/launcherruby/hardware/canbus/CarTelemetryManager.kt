@@ -134,40 +134,33 @@ class CarTelemetryManager(
     /** Muestra para integración de viaje, fechada por un dato de velocidad efectivo. */
     fun resolvedTripSpeedSnapshot(nowMs: Long): VehicleSpeedSnapshot? = synchronized(stateLock) {
         refreshTelemetrySourceIfStale()
+        tripSpeedLocked(nowMs)
+    }
+
+    private fun tripSpeedLocked(nowMs: Long): VehicleSpeedSnapshot? =
         CarTelemetryStateReducer.resolveTripSpeedSnapshot(
-            state = currentState(),
+            state = pendingState ?: _state.value,
             lastCanSpeedEventMs = lastCanSpeedEventMs,
             nowMs = nowMs
         )
-    }
 
     private val averageHistory = com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory(appContext)
     val averageConsumption get() = averageHistory.reading?.let {
-        if (powerSuspended || averageHistory.isStale(elapsedRealtime())) it.copy(historical = true) else it
+        if (!it.historical && (powerSuspended || averageHistory.isStale(elapsedRealtime()))) it.copy(historical = true) else it
     }
     private var averageSampleJob: Job? = null
     private val averageLogGate = ChangedOrHeartbeatGate(5_000L)
 
-    fun sampleAverageConsumption(
-        nowMs: Long,
-        gpsSpeedKmh: Double?,
-        gpsAtMs: Long,
-        obdSpeedKmh: Double? = null
-    ) {
-        synchronized(stateLock) {
-            if (powerSuspended) return
-            if (averageSampleJob?.isActive == true) return
-            val instant = resolveInstantConsumptionLocked(nowMs)
-            val speed = resolvedFuelSpeedLocked(nowMs, gpsSpeedKmh, gpsAtMs, obdSpeedKmh)
-            val epoch = averageHistory.sampleEpoch
-            val obdSession = com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.sessionId
-            averageSampleJob = scope.launch(DispatcherProvider.io) {
-                averageHistory.update(nowMs, System.currentTimeMillis(), instant.reading, speed, epoch)
-                if (obdSession != null && averageLogGate.evaluate(obdSession, nowMs).shouldLog) {
-                    com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.log(
-                        obdSession, "FUEL_AVERAGE_DISPLAY sampleElapsedMs=$nowMs ${averageHistory.diagnosticSnapshot()}"
-                    )
-                }
+    private fun sampleAverageLocked(nowMs: Long, instant: InstantConsumptionResolution, speed: Double?) {
+        if (powerSuspended || averageSampleJob?.isActive == true) return
+        val epoch = averageHistory.sampleEpoch
+        val obdSession = com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.sessionId
+        averageSampleJob = scope.launch(DispatcherProvider.io) {
+            averageHistory.update(nowMs, System.currentTimeMillis(), instant.reading, speed, epoch)
+            if (obdSession != null && averageLogGate.evaluate(obdSession, nowMs).shouldLog) {
+                com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.log(
+                    obdSession, "FUEL_AVERAGE_DISPLAY sampleElapsedMs=$nowMs ${averageHistory.diagnosticSnapshot()}"
+                )
             }
         }
     }
@@ -178,23 +171,20 @@ class CarTelemetryManager(
     fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionResolution =
         synchronized(stateLock) { resolveInstantConsumptionLocked(nowMs) }
 
-    internal fun displayedInstantConsumption(
+    internal fun sampleConsumptionForDisplay(
         nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long, obdSpeedKmh: Double?
     ): InstantConsumptionResolution {
         val (raw, display) = synchronized(stateLock) {
             val raw = resolveInstantConsumptionLocked(nowMs)
-            val speed = resolvedFuelSpeedLocked(nowMs, gpsSpeedKmh, gpsAtMs, obdSpeedKmh)
+            val speed = tripSpeedLocked(nowMs)?.speedKmh?.toDouble()
+                ?: obdSpeedKmh
+                ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
+            sampleAverageLocked(nowMs, raw, speed)
             raw to InstantConsumptionPolicy.forDisplay(raw, speed)
         }
         logConsumptionResolutionIfNeeded(raw, display, nowMs)
         return display
     }
-
-    private fun resolvedFuelSpeedLocked(
-        nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long, obdSpeedKmh: Double?
-    ): Double? = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
-        ?: obdSpeedKmh
-        ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
 
     private fun resolveInstantConsumptionLocked(nowMs: Long): InstantConsumptionResolution {
         refreshTelemetrySourceIfStale()
@@ -256,7 +246,10 @@ class CarTelemetryManager(
         val now = elapsedRealtime()
         cachedTelemetrySource = refreshed
         cachedTelemetrySourceTimeMs = now
-        if (changed) telemetrySourceRevision++
+        if (changed) {
+            telemetrySourceRevision++
+            averageHistory.pause()
+        }
         updateState { old ->
             var current = old.copy(telemetrySourceRevision = telemetrySourceRevision)
             if (changed) {
@@ -274,9 +267,6 @@ class CarTelemetryManager(
             procesarJancarCarService(JancarCarServiceClient.state.value)
         }
     }
-
-    private fun currentState(): CarState =
-        synchronized(stateLock) { pendingState ?: _state.value }
 
     private fun updateState(reduce: (CarState) -> CarState) {
         synchronized(stateLock) {

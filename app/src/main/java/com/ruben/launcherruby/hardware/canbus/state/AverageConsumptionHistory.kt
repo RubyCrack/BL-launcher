@@ -2,6 +2,7 @@ package com.ruben.launcherruby.hardware.canbus.state
 
 import android.content.Context
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.getSafeNullableString
 import org.json.JSONObject
 
 /** Covered moving intervals only: this is not a whole-trip or idle-inclusive average. */
@@ -79,7 +80,7 @@ internal class AverageConsumptionHistory(context: Context) {
         speed: Double?,
         epoch: Long = sampleEpoch
     ) {
-        val stored = if (loaded) null else prefs.getString(Prefs.Key.FUEL_AVERAGE_HISTORY, null)
+        val stored = if (loaded) null else prefs.getSafeNullableString(Prefs.Key.FUEL_AVERAGE_HISTORY)
         val checkpoint = synchronized(sampleLock) {
             if (epoch != sampleEpoch || now <= lastSampleAt) return
             if (!loaded) {
@@ -98,7 +99,7 @@ internal class AverageConsumptionHistory(context: Context) {
                 null
             }
             readingElapsedMs = if (fresh != null) now else 0L
-            reading = fresh ?: reading?.copy(historical = true)
+            reading = fresh ?: reading?.let { if (it.historical) it else it.copy(historical = true) }
             // shortcut: checkpoint at most every 30 s; abrupt power loss can lose the latest 30 s.
             if (fresh == null || (lastSavedAt != 0L && now - lastSavedAt < 30_000)) return
             JSONObject().put("value", fresh.litersPer100Km.toDouble()).put("unit", "L/100km")
@@ -115,8 +116,12 @@ internal class AverageConsumptionHistory(context: Context) {
         try {
             val json = JSONObject(stored)
             val value = json.getDouble("value")
-            val distance = json.optDouble("distance", 0.0)
-            val liters = json.optDouble("liters", 0.0)
+            // Legacy values without totals can be displayed but cannot seed a moving average.
+            val hasTotals = json.has("distance") || json.has("liters")
+            val distance = if (hasTotals) json.getDouble("distance") else 0.0
+            val liters = if (hasTotals) json.getDouble("liters") else 0.0
+            val restored = FuelAverageAccumulator(distance, liters)
+            if ((distance != 0.0 || liters != 0.0) && restored.average != value.toFloat()) return
             val source = ConsumptionSource.valueOf(json.getString("source"))
             val at = json.getLong("at")
             if (source == ConsumptionSource.RAISE_PSA && json.getString("unit") == "L/100km" &&
@@ -124,7 +129,7 @@ internal class AverageConsumptionHistory(context: Context) {
                 distance.isFinite() && distance >= 0 && liters.isFinite() && liters >= 0
             ) {
                 reading = AverageConsumptionReading(value.toFloat(), source, json.getBoolean("estimated"), true, at)
-                accumulator = FuelAverageAccumulator(distance, liters)
+                accumulator = restored
                 previousSource = source
             }
         } catch (_: org.json.JSONException) {

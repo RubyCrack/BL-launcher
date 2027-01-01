@@ -92,9 +92,11 @@ class WeatherManager internal constructor(
     @Volatile private var retryAfterElapsedMs = 0L
     @Volatile private var failureCount = 0
     @Volatile private var lastObservedPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
+    @Volatile private var unfinishedAttemptPowerRevision: Long? = null
 
     private val requestMutex = Mutex()
     private var activeRequest: ActiveRequest? = null
+    private var queuedGpsPowerRevision: Long? = null
     private var gpsReplacementRevision: Long? = null
     @Volatile private var canceledGpsAttempt = false
     private var unitRefreshGeneration = 0L
@@ -116,6 +118,7 @@ class WeatherManager internal constructor(
     private data class ActiveRequest(
         val target: RequestTarget,
         val apiGenerationAtStart: Long,
+        val powerRevision: Long,
         val job: Job
     )
 
@@ -227,19 +230,24 @@ class WeatherManager internal constructor(
         if (!coordinates.isValid()) return
         val fix = WeatherLocationPolicy.GpsFix(coordinates, location.elapsedRealtimeNanos / 1_000_000L)
         val shouldRefresh = synchronized(weatherReducerLock) {
-            if (!gpsEnabled() || fix.recentCoordinates(elapsedNowMs()) == null ||
+            val now = elapsedNowMs()
+            if (!gpsEnabled() || fix.recentCoordinates(now) == null ||
                 lastGpsFix?.let { fix.sampledAtElapsedMs <= it.sampledAtElapsedMs } == true) return
             lastGpsFix = fix
             val previous = lastFetchCoordinates
             val active = activeRequest
             val pending = active?.takeUnless { it.job.isCompleted }?.target?.coordinates
             val mismatch = previous != null && gpsAreasDiffer(coordinates, previous)
+            // Keep the new fix, but don't enqueue work at 1 Hz once the move is already visible.
+            if (mismatch && weatherReducerState.locationMismatch && pending == null &&
+                lastFetchSource == LocationSource.GPS && apiFetchedAtElapsedMs?.let { now - it < GPS_THROTTLE_MS } == true &&
+                gpsReplacementRevision == null && !canceledGpsAttempt && unfinishedAttemptPowerRevision == null &&
+                activeProfileId == profilePrefs.activeProfile) return
             previous == null || mismatch || weatherReducerState.locationMismatch ||
                 gpsReplacementRevision == gpsRevision.value ||
                 pending?.let { gpsAreasDiffer(coordinates, it) } == true
         }
-        if (!shouldRefresh || !JancarMcuEventMonitor.state.value.powerAwake) return
-        lanzarPeticion(ignorarThrottle = false, throttleMs = GPS_THROTTLE_MS, target = ::gpsTarget)
+        if (shouldRefresh) lanzarPeticion(ignorarThrottle = false, gpsUpdate = true, target = ::gpsTarget)
     }
 
     fun pedir(lat: Double, lon: Double, ignorarThrottle: Boolean = false) {
@@ -311,16 +319,27 @@ class WeatherManager internal constructor(
 
     private fun lanzarPeticion(
         ignorarThrottle: Boolean,
-        throttleMs: Long = THROTTLE_MS,
+        gpsUpdate: Boolean = false,
         target: () -> RequestTarget?
     ) {
         if (liberado.get()) return
+        val powerRevision = JancarMcuEventMonitor.state.value.takeIf { it.powerAwake }?.powerRevision ?: return
+        val throttleMs = if (gpsUpdate) GPS_THROTTLE_MS else THROTTLE_MS
+        // A queued GPS refresh reads the latest fix when it acquires the mutex.
+        if (gpsUpdate) synchronized(weatherReducerLock) {
+            if (queuedGpsPowerRevision == powerRevision) return
+            queuedGpsPowerRevision = powerRevision
+        }
 
         scope.launch {
             inicializacion.await()
             if (!isActive) return@launch
             try {
                 requestMutex.withLock {
+                    if (gpsUpdate) synchronized(weatherReducerLock) {
+                        if (queuedGpsPowerRevision == powerRevision) queuedGpsPowerRevision = null
+                    }
+                    if (JancarMcuEventMonitor.state.value.powerRevision != powerRevision) return@withLock
                     refrescarPreferenciasInterno()
                     marcarEstadoActualComoCacheSiViejo()
                     val destination = target() ?: return@withLock
@@ -336,6 +355,7 @@ class WeatherManager internal constructor(
                     fun locationChanged(previous: WeatherLocationPolicy.Coordinates): Boolean =
                         if (configured) previous != coordinates else gpsAreasDiffer(coordinates, previous)
                     val sameRequest = previous != null && previous.job.isActive &&
+                        previous.powerRevision == powerRevision &&
                         synchronized(weatherReducerLock) { isCurrentTarget(previous.target) } &&
                         !locationChanged(previous.target.coordinates)
                     if (previous != null && !sameRequest) {
@@ -361,7 +381,8 @@ class WeatherManager internal constructor(
                         }
                     }
                     val currentPower = JancarMcuEventMonitor.state.value
-                    val mayFetch = !sameRequest && currentPower.powerAwake
+                    if (!currentPower.powerAwake || currentPower.powerRevision != powerRevision) return@withLock
+                    val mayFetch = !sameRequest
                     if (mayFetch && currentPower.powerRevision != lastObservedPowerRevision) {
                         lastObservedPowerRevision = currentPower.powerRevision
                         failureCount = 0
@@ -371,6 +392,7 @@ class WeatherManager internal constructor(
                         gpsReplacementRevision == destination.gpsRevision
                     }
                     val bypassThrottle = ignorarThrottle ||
+                        unfinishedAttemptPowerRevision?.let { it != powerRevision } == true ||
                         ((configured || requiresGps) && canceledGpsAttempt) ||
                         matchesGpsReplacement ||
                         (configured && lastAttemptCoordinates != coordinates) ||
@@ -379,6 +401,7 @@ class WeatherManager internal constructor(
                     val throttled = !bypassThrottle && lastActivityElapsedMs?.let { nowElapsed - it < throttleMs } == true
                     val online = mayFetch && nowElapsed >= retryAfterElapsedMs && !throttled &&
                         networkAvailable()
+                    if (JancarMcuEventMonitor.state.value.powerRevision != powerRevision) return@withLock
                     fun locationMismatch(): Boolean = lastFetchCoordinates?.let(::locationChanged) == true
                     if (weatherReducerState.locationMismatch != locationMismatch()) {
                         withContext(mainDispatcher) {
@@ -395,22 +418,23 @@ class WeatherManager internal constructor(
                     val requestProfile = activeProfileId
                     val requestResetGen = ProfilePrefsManager.resetGeneration()
                     val job = scope.launch(start = CoroutineStart.LAZY) request@ {
-                        val power = JancarMcuEventMonitor.state.value
                         val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
-                            JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
+                            JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != powerRevision }
                             this@request.cancel()
                         }
                         try {
-                            if (!power.powerAwake || !networkAvailable() || (requiresGps && !gpsEnabled())) return@request
+                            ensureActive()
+                            if (!networkAvailable() || (requiresGps && !gpsEnabled())) return@request
                             realizarConsultaApi(
                                 destination,
-                                power.powerRevision,
+                                powerRevision,
                                 requestProfile,
                                 requestResetGen
                             )
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            unfinishedAttemptPowerRevision = null
                             failureCount = (failureCount + 1).coerceAtMost(3)
                             retryAfterElapsedMs = elapsedNowMs() + WeatherPolicy.retryDelayMs(failureCount, retryJitterMs())
                             Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
@@ -428,7 +452,7 @@ class WeatherManager internal constructor(
                         if (!isCurrentTarget(destination)) {
                             false
                         } else {
-                            activeRequest = ActiveRequest(destination, weatherReducerState.apiGeneration, job)
+                            activeRequest = ActiveRequest(destination, weatherReducerState.apiGeneration, powerRevision, job)
                             true
                         }
                     }
@@ -525,6 +549,7 @@ class WeatherManager internal constructor(
                     if (target.source == LocationSource.GPS) {
                         gpsReplacementRevision = null
                     }
+                    unfinishedAttemptPowerRevision = powerRevision
                     registrarIntento(target)
                 }
                 if (!ClockSanity.isImplausible(attemptedAt)) {
@@ -557,6 +582,7 @@ class WeatherManager internal constructor(
                     publishedState = stateToCache
                     val fetchedAt = elapsedNowMs()
                     apiFetchedAtElapsedMs = fetchedAt
+                    unfinishedAttemptPowerRevision = null
                     lastActivityElapsedMs = fetchedAt
                     failureCount = 0
                     retryAfterElapsedMs = 0L
@@ -628,6 +654,7 @@ class WeatherManager internal constructor(
     private data class RestoredProfileState(
         val record: WeatherCacheRecord?,
         val cached: WeatherState?,
+        val fetchedAtElapsedMs: Long?,
         val lastActivityElapsedMs: Long?,
         val lastAttemptCoordinates: WeatherLocationPolicy.Coordinates?
     )
@@ -675,13 +702,16 @@ class WeatherManager internal constructor(
     private fun readProfileCacheState(profile: String, fahrenheit: Boolean): RestoredProfileState {
         val cache = cacheStore.snapshot(expectedProfile = profile)
         val record = cache.reading
-        val activityElapsed = WeatherPolicy.restoreActivityElapsedMs(
-            nowMs(), elapsedNowMs(), record?.lastFetchMs ?: 0L, cache.lastAttemptMs
-        )
+        val now = nowMs()
+        val elapsed = elapsedNowMs()
+        val age = ClockSanity.plausibleAgeMs(record?.lastFetchMs, now, ClockSanity.DEFAULT_TOLERANCE_MS)
         return RestoredProfileState(
             record = record,
-            cached = record?.let { WeatherStateFactory.fromCache(it, fahrenheit, isTimestampStale(it.lastFetchMs)) },
-            lastActivityElapsedMs = activityElapsed,
+            cached = record?.let { WeatherStateFactory.fromCache(it, fahrenheit, age == null || age > STALE_AFTER_MS) },
+            fetchedAtElapsedMs = age?.let { elapsed - it },
+            lastActivityElapsedMs = WeatherPolicy.restoreActivityElapsedMs(
+                now, elapsed, record?.lastFetchMs ?: 0L, cache.lastAttemptMs
+            ),
             // Legacy successful caches have no separate attempt coordinates.
             lastAttemptCoordinates = cache.lastAttemptCoordinates ?: record?.coordinates
         )
@@ -690,7 +720,8 @@ class WeatherManager internal constructor(
     private fun applyRestoredProfileLocked(profile: String, restored: RestoredProfileState): WeatherState? {
         activeProfileId = profile
         canceledGpsAttempt = false
-        apiFetchedAtElapsedMs = null
+        apiFetchedAtElapsedMs = restored.fetchedAtElapsedMs
+        unfinishedAttemptPowerRevision = null
         lastAttemptSource = null
         lastFetchSource = null
         lastActivityElapsedMs = restored.lastActivityElapsedMs

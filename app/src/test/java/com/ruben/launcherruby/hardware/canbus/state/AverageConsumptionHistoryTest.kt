@@ -13,6 +13,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class AverageConsumptionHistoryTest {
+    @Test fun wrongPreferenceTypeDoesNotStopNewSamples() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        prefs.edit().putInt(Prefs.Key.FUEL_AVERAGE_HISTORY, 42).commit()
+        try {
+            val history = AverageConsumptionHistory(context)
+            val sample = InstantConsumptionReading(6f, ConsumptionSource.RAISE_PSA)
+            history.update(1_000, 10_000, sample, 60.0)
+            assertNull(history.reading)
+            history.update(2_000, 11_000, sample, 60.0)
+            assertEquals(6f, history.reading!!.litersPer100Km, 0.001f)
+        } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
+    }
+
+    @Test fun inconsistentSavedTotalsCannotContaminateTheNextDrive() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val sample = InstantConsumptionReading(6f, ConsumptionSource.RAISE_PSA)
+        try {
+            for (totals in listOf(""""distance":100.0""", """"distance":0.0,"liters":5.0""",
+                """"distance":100.0,"liters":500.0""")) {
+                val stored = """{"value":7.0,"unit":"L/100km","source":"RAISE_PSA","estimated":true,"at":10000,$totals}"""
+                prefs.edit().putString(Prefs.Key.FUEL_AVERAGE_HISTORY, stored).commit()
+                val history = AverageConsumptionHistory(context)
+                history.update(1_000, 11_000, sample, 60.0)
+                history.update(2_000, 12_000, sample, 60.0)
+                assertEquals(totals, 6f, history.reading!!.litersPer100Km, 0.001f)
+            }
+        } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
+    }
+
     @Test fun legacyTorqueHistoryIsRetainedWithoutPublishingUnverifiedUnits() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
@@ -62,11 +93,12 @@ class AverageConsumptionHistoryTest {
             restored.update(100_000, 200_000, null, null)
             assertTrue(restored.reading!!.historical)
             assertEquals(11_000, restored.reading!!.recordedAtMs)
-            restored.update(101_000, 201_000, sample, 60.0)
+            val next = sample.copy(litersPer100Km = 8f)
+            restored.update(101_000, 201_000, next, 60.0)
             assertTrue(restored.reading!!.historical)
-            restored.update(102_000, 202_000, sample, 60.0)
+            restored.update(102_000, 202_000, next, 60.0)
             assertFalse(restored.reading!!.historical)
-            assertEquals(6f, restored.reading!!.litersPer100Km, 0.001f)
+            assertEquals(7f, restored.reading!!.litersPer100Km, 0.001f)
         } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
     }
 

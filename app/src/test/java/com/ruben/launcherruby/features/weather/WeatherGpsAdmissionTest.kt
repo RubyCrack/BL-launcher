@@ -22,6 +22,22 @@ import java.io.IOException
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class WeatherGpsAdmissionTest {
+    @Test fun offlineBurstChecksNetworkOnceAndNextFixRetriesWithLatestCoordinates() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        try {
+            runCurrent()
+            f.online = false
+            repeat(50) { f.manager.actualizarPosicionGps(fix(40.0 + it * 0.01, ++f.elapsed)) }
+            runCurrent()
+            assertTrue(f.requests.isEmpty())
+            assertEquals(1, f.networkChecks)
+            f.online = true
+            f.manager.actualizarPosicionGps(fix(42.0, ++f.elapsed))
+            runCurrent()
+            assertEquals("42.000000", f.requests.single().url.queryParameter("latitude"))
+        } finally { f.manager.liberar() }
+    }
+
     @Test fun corruptExpiredFutureAndRetiredFixesCannotReplaceCurrentLocation() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         try {
@@ -499,7 +515,14 @@ class WeatherGpsAdmissionTest {
     }
 
     @Test fun repeated1HzGpsFixesAfterMismatchDoNotPollNetworkDuringThrottle() = runTest {
-        val f = Fixture(StandardTestDispatcher(testScheduler))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var dispatched = 0
+        val f = Fixture(object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                dispatched++
+                dispatcher.dispatch(context, block)
+            }
+        })
         try {
             f.manager.actualizarPosicionGps(fix(40.0, f.elapsed))
             runCurrent()
@@ -510,15 +533,23 @@ class WeatherGpsAdmissionTest {
             runCurrent()
             assertTrue(f.manager.state.value.stale)
             val checksAfterMismatch = f.networkChecks
+            val workAfterMismatch = dispatched
 
-            repeat(5) {
+            repeat(60) {
                 f.elapsed += 1_000L
                 f.manager.actualizarPosicionGps(fix(41.001 + it * 0.001, f.elapsed))
+                runCurrent()
             }
-            runCurrent()
 
             assertEquals(checksAfterMismatch, f.networkChecks)
+            assertEquals(0, dispatched - workAfterMismatch)
             assertEquals(1, f.requests.size)
+            f.elapsed = 400_000L
+            f.manager.actualizarPosicionGps(fix(41.1, f.elapsed))
+            runCurrent()
+            assertEquals(2, f.requests.size)
+            assertEquals("41.100000", f.requests.last().url.queryParameter("latitude"))
+            assertFalse(f.manager.state.value.stale)
         } finally { f.manager.liberar() }
     }
 
