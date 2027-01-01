@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -66,6 +67,32 @@ class ClassicLayoutPresentationTest {
     }
     private fun bounds(root: View, view: View): Rect = Rect(0, 0, view.width, view.height).also {
         (root as android.view.ViewGroup).offsetDescendantRectToMyCoords(view, it)
+    }
+
+    @Test fun incompleteSurfaceStillMeasuresWithEitherChildMissing() = instrumentation.runOnMainSync {
+        val context = instrumentation.targetContext
+        for (childId in listOf(R.id.classicMusicCard, R.id.txtClockMap)) {
+            val surface = ClassicMainSurface(context, null)
+            surface.addView(View(context).apply { id = childId }, LayoutParams(32, 32))
+            surface.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
+            assertEquals(360, surface.measuredHeight)
+            assertEquals(32, surface.getChildAt(0).measuredHeight)
+        }
+    }
+
+    @Test fun unboundedHeightRestoresStandardHeaderAfterCompactMeasure() = instrumentation.runOnMainSync {
+        val f = Fixture(1f)
+        try {
+            val b = f.binding
+            val density = f.context.resources.displayMetrics.density
+            val width = View.MeasureSpec.makeMeasureSpec((800 * density).toInt(), View.MeasureSpec.EXACTLY)
+            b.classicMainSurface.measure(width, View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.EXACTLY))
+            assertEquals(LayoutParams.PARENT_ID, (b.classicMusicCard.layoutParams as LayoutParams).topToTop)
+            b.classicMainSurface.measure(width, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            assertEquals(R.id.txtClockMap, (b.classicMusicCard.layoutParams as LayoutParams).topToBottom)
+            assertEquals(LayoutParams.PARENT_ID, (b.txtClockMap.layoutParams as LayoutParams).startToStart)
+        } finally { f.cleanup() }
     }
 
     @Test fun threeCardsAndLargerCenteredClockFitAcrossSizesThemesAndFontScale() {
@@ -162,7 +189,7 @@ class ClassicLayoutPresentationTest {
                             b.btnSelectorMusica), false)
                     }
                     val density = f.context.resources.displayMetrics.density
-                    val viewports = listOf(1024 to 600, 1280 to 720, 800 to 360).map { (w, h) ->
+                    val viewports = listOf(1024 to 600, 1280 to 720, 800 to 360, 800 to 480).map { (w, h) ->
                         (w * density).toInt() to (h * density).toInt()
                     }
                     for ((w, h) in viewports) {
@@ -171,8 +198,24 @@ class ClassicLayoutPresentationTest {
                             music.updateControls(radio, false, true, if (radio) "line" else style,
                                 if (radio) 0 else 180000, true, false)
                             b.radioWaveView.visibility = if (radio) View.VISIBLE else View.GONE
+                            b.txtThermalWarningGlobal.visibility = View.VISIBLE
+                            b.txtThermalWarningGlobal.text = "THERMAL"
                             f.render(w, h, "Dark", "standard")
+                            val clock = bounds(b.root, b.txtClockMap)
+                            val card = bounds(b.root, b.classicMusicCard)
+                            assertFalse("Clock overlaps music at $w×$h", Rect.intersects(clock, card))
+                            assertFalse(Rect.intersects(clock, bounds(b.root, b.txtThermalWarningGlobal)))
+                            if (h >= 480 * density) {
+                                assertTrue(abs(clock.centerX() - bounds(b.root, b.classicMainSurface).centerX()) <= 2)
+                            }
                             val controls = bounds(b.root, b.controlsLayout)
+                            val buttons = listOf(b.btnShuffle, b.btnPrev, b.btnPlayPause, b.btnNext, b.btnRepeat)
+                                .filter { it.visibility == View.VISIBLE }.map { bounds(b.root, it) }
+                            buttons.forEachIndexed { index, button ->
+                                assertTrue("$w×$h/$style/$font $button", card.contains(button) &&
+                                    button.width() >= 56 * density && button.height() >= 56 * density)
+                                assertFalse("$w×$h/$style/$font $buttons", buttons.drop(index + 1).any { Rect.intersects(button, it) })
+                            }
                             for (metadata in listOf(b.cardAlbum, b.txtSongName, b.txtArtistAndAlbum, b.classicNextTrackSlot)) {
                                 if (metadata.visibility != View.VISIBLE) continue
                                 assertFalse("$w×$h/$style/$font controls $controls overlap ${bounds(b.root, metadata)}",
@@ -194,6 +237,29 @@ class ClassicLayoutPresentationTest {
                 } finally { f.binding.btnSelectorMusica.setPlaying(false); f.cleanup() }
             }
         }
+    }
+
+    @Test fun switchingToMinimalAndBackRestoresTheShortHeader() = instrumentation.runOnMainSync {
+        val f = Fixture(1.3f)
+        try {
+            val b = f.binding
+            val density = f.context.resources.displayMetrics.density
+            fun render() = f.render((800 * density).toInt(), (360 * density).toInt(), "Dark", "standard")
+            render()
+            val music = bounds(b.root, b.classicMusicCard)
+            val clock = bounds(b.root, b.txtClockMap)
+            assertTrue(music.right <= clock.left)
+            for (obd in listOf(false, true)) {
+                f.controller.setMinimal(true, showObd = obd)
+                render()
+                assertTrue(abs(bounds(b.root, b.txtClockMap).centerX() - bounds(b.root, b.classicMainSurface).centerX()) <= 2)
+                assertTrue(bounds(b.root, b.classicMusicCard).top >= bounds(b.root, b.txtClockMap).bottom)
+                f.controller.setMinimal(false)
+                render()
+                assertEquals(music, bounds(b.root, b.classicMusicCard))
+                assertEquals(clock, bounds(b.root, b.txtClockMap))
+            }
+        } finally { f.cleanup() }
     }
 
     @Test fun saveClassicLayoutPreviews() {

@@ -94,10 +94,11 @@ internal data class ClassicConnectivityRowChanges(
 internal object ClassicConnectivityRenderPolicy {
     fun changedRows(
         previous: ClassicConnectivityState?,
-        current: ClassicConnectivityState
+        current: ClassicConnectivityState,
+        previousGps: ClassicConnectionRow? = previous?.gps
     ) = ClassicConnectivityRowChanges(
         bluetooth = previous?.bluetooth != current.bluetooth,
         wifi = previous?.wifi != current.wifi,
-        gps = previous?.gps != current.gps
+        gps = previousGps != current.gps
     )
 }

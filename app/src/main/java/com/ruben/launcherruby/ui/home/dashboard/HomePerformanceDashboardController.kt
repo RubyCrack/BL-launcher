@@ -102,6 +102,7 @@ class HomePerformanceDashboardController(
     }
 
     override fun setSpeedUnit(inKm: Boolean) {
+        if (speedInKm != inKm) invalidateTripUnits()
         speedInKm = inKm
         lastRenderedSpeedInKm = null
         views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
@@ -181,9 +182,8 @@ class HomePerformanceDashboardController(
     override fun invalidateTelemetryCache() {
         cacheTelemetry = null
         cacheFap = null
-        cacheTripDist = null
-        cacheTripAvg = null
-        cacheTripTime = null
+        invalidateTripUnits()
+        lastTripMinute = -1L
         lastRenderedSpeedInKm = null
         renderSpeed(gpsSpeedKmh)
         renderTrip()
@@ -196,9 +196,9 @@ class HomePerformanceDashboardController(
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheTelemetry: String? = null
     private var cacheFap: Pair<C4FapReading?, Boolean>? = null
-    private var cacheTripDist: String? = null
-    private var cacheTripAvg: String? = null
-    private var cacheTripTime: String? = null
+    private var lastTripDistanceKm = Double.NaN
+    private var lastTripAverageKmh = Double.NaN
+    private var lastTripMinute = -1L
 
     override fun bindShell() {
         views.txtClock = binding.txtWeatherTimeCruise; views.txtVelocidad = binding.txtVelocidadPerf; views.txtTiempoDock = null
@@ -409,21 +409,26 @@ class HomePerformanceDashboardController(
         binding.txtFapLastRegenPerf.setTextColor(brightColor)
     }
 
+    private fun invalidateTripUnits() {
+        lastTripDistanceKm = Double.NaN
+        lastTripAverageKmh = Double.NaN
+    }
+
     private fun renderTrip() {
-        val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm, speedInKm)
-        if (tripDistText != cacheTripDist) {
-            binding.txtTripDistPerf.text = tripDistText
-            cacheTripDist = tripDistText
+        val distance = tripComputer.distanceKm
+        if (distance != lastTripDistanceKm) {
+            lastTripDistanceKm = distance
+            binding.txtTripDistPerf.setTextIfChanged(HomeTelemetryFormatter.formatTripDistance(distance, speedInKm))
         }
-        val tripAvgText = HomeTelemetryFormatter.formatTripAvgSpeed(tripComputer.avgSpeedKmh, speedInKm)
-        if (tripAvgText != cacheTripAvg) {
-            binding.txtTripAvgSpeedPerf.text = tripAvgText
-            cacheTripAvg = tripAvgText
+        val average = tripComputer.avgSpeedKmh
+        if (average != lastTripAverageKmh) {
+            lastTripAverageKmh = average
+            binding.txtTripAvgSpeedPerf.setTextIfChanged(HomeTelemetryFormatter.formatTripAvgSpeed(average, speedInKm))
         }
-        val tripTimeText = HomeTelemetryFormatter.formatTripTime(tripComputer.elapsedMillis)
-        if (tripTimeText != cacheTripTime) {
-            binding.txtTripTimePerf.text = tripTimeText
-            cacheTripTime = tripTimeText
+        val minutes = tripComputer.elapsedMillis / 60_000L
+        if (minutes != lastTripMinute) {
+            lastTripMinute = minutes
+            binding.txtTripTimePerf.setTextIfChanged(HomeTelemetryFormatter.formatTripTime(tripComputer.elapsedMillis))
         }
     }
 

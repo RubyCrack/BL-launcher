@@ -53,10 +53,7 @@ internal class HomeProfileSwitchController(
         currentButtonRef = WeakReference(button)
         ensureDefaultTintSaved(button)
         val wasAttached = button.isAttachedToWindow
-        val currentProfile = profilePrefs.activeProfile
-        val papaPhoto = profilePrefs.getNullableString(Prefs.Key.FOTO_PAPA)
-        val rubenPhoto = profilePrefs.getNullableString(Prefs.Key.FOTO_RUBEN)
-        val photoPath = HomeProfileSwitchPolicy.photoPathForProfile(currentProfile, papaPhoto, rubenPhoto)
+        val photoPath = activePhotoPath()
 
         if (photoPath.isNullOrBlank()) {
             setFallbackIcon(button)
@@ -73,6 +70,10 @@ internal class HomeProfileSwitchController(
                 if (activity.isFinishing || activity.isDestroyed) return@launch
                 if (currentButtonRef?.get() !== button) return@launch
                 if (wasAttached && !button.isAttachedToWindow) return@launch
+                if (photoPath != activePhotoPath()) {
+                    renderAvatar(button)
+                    return@launch
+                }
                 val bitmap = decoded
                 if (bitmap != null) {
                     button.setPadding(0, 0, 0, 0)
@@ -88,6 +89,12 @@ internal class HomeProfileSwitchController(
             }
         }
     }
+
+    private fun activePhotoPath() = HomeProfileSwitchPolicy.photoPathForProfile(
+        profilePrefs.activeProfile,
+        profilePrefs.getNullableString(Prefs.Key.FOTO_PAPA),
+        profilePrefs.getNullableString(Prefs.Key.FOTO_RUBEN)
+    )
 
     private fun ensureDefaultTintSaved(button: ImageView) {
         if (button.imageTintList != null) {

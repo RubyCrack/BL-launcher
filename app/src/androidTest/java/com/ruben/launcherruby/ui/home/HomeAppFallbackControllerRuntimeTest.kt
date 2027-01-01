@@ -87,6 +87,10 @@ class HomeAppFallbackControllerRuntimeTest {
                         assertNull("Late discovery must not open a background window", activeDialog(controller))
                         assertTrue("Pause must cancel discovery", request.isCancelled)
                     }
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                    scenario.onActivity {
+                        assertNull("Resuming must not reopen the cancelled selector", activeDialog(controller))
+                    }
                 } finally { scenario.onActivity { controller.dismissDialogs() } }
             }
         } finally {

@@ -182,7 +182,7 @@ class CardMusicPresentationTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
         try {
             instrumentation.runOnMainSync {
-                for(scale in listOf(1f,1.3f)) for((width,height) in listOf(800 to 480,1024 to 600,1280 to 720))
+                for(scale in listOf(1f,1.3f)) for((width,height) in listOf(800 to 360,800 to 480,1024 to 600,1280 to 720))
                     for(style in listOf("line","block","ring")) {
                         val config=Configuration(activity.resources.configuration).apply { fontScale=scale }
                         val context=activity.createConfigurationContext(config)
@@ -220,6 +220,11 @@ class CardMusicPresentationTest {
                         }
                         val times=find<View>(R.id.txtTimeCurrent)
                         assertTrue(times.isShown); assertTrue(bounds(root,widget).contains(bounds(root,times)))
+                        val elapsed = bounds(root, times)
+                        val duration = bounds(root, find(R.id.txtTimeTotal))
+                        assertTrue("Times at $width/$height/$scale/$style: $elapsed and $duration",
+                            elapsed.right + 4 * density <= duration.left)
+                        assertTrue(bounds(root,widget).contains(duration))
                         if(style!="ring") {
                             val seek=find<View>(R.id.musicProgressTouch)
                             assertTrue(seek.height>=56*density)

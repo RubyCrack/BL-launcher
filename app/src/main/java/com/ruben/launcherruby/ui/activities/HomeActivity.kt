@@ -443,8 +443,7 @@ class HomeActivity : AppCompatActivity() {
                     val gps = telemetryCoordinator.speedSnapshot
                     val gpsSpeed = gps.speedKmh?.toDouble()
                     val obdSpeed = ObdDashboardTelemetry.freshSpeedKmh(prefs, nowMs)
-                    car.sampleAverageConsumption(nowMs, gpsSpeed, gps.lastFixAtMs, obdSpeed)
-                    return car.displayedInstantConsumption(nowMs, gpsSpeed, gps.lastFixAtMs, obdSpeed).reading
+                    return car.sampleConsumptionForDisplay(nowMs, gpsSpeed, gps.lastFixAtMs, obdSpeed).reading
                 }
                 override fun updatePerformanceTrip(nowMillis: Long) {
                     val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)

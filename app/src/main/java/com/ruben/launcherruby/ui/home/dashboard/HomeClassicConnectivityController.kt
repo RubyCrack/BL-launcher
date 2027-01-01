@@ -42,6 +42,7 @@ class HomeClassicConnectivityController(
     private var gpsViews: RowViews? = gpsViews
     private val samplingGate = ClassicConnectivitySamplingGate(::launchFullRefresh)
     private var lastRenderedState: ClassicConnectivityState? = null
+    private var lastGpsRow: ClassicConnectionRow? = null
     private var periodicJob: Job? = null
     private var gpsStatus = HomeGpsStatus.INACTIVE
     private var gnssSignal = GnssSignalSnapshot()
@@ -149,13 +150,13 @@ class HomeClassicConnectivityController(
 
     private fun renderGpsRow() {
         val row = currentGpsRow()
-        if (lastRenderedState?.gps == row) return
+        if (lastGpsRow == row) return
         renderRow(gpsViews, row, R.drawable.ic_location)
-        lastRenderedState = lastRenderedState?.copy(gps = row)
+        lastGpsRow = row
     }
 
     private fun render(state: ClassicConnectivityState) {
-        val changedRows = ClassicConnectivityRenderPolicy.changedRows(lastRenderedState, state)
+        val changedRows = ClassicConnectivityRenderPolicy.changedRows(lastRenderedState, state, lastGpsRow)
         if (changedRows.bluetooth) {
             renderRow(bluetoothViews, state.bluetooth, R.drawable.ic_bluetooth)
         }
@@ -164,6 +165,7 @@ class HomeClassicConnectivityController(
         }
         if (changedRows.gps) {
             renderRow(gpsViews, state.gps, R.drawable.ic_location)
+            lastGpsRow = state.gps
         }
         lastRenderedState = state
     }

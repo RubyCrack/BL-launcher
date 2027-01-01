@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.util.Size
 import android.widget.ImageView
 import com.ruben.launcherruby.core.theme.WallpaperGeometry
 
@@ -22,14 +23,16 @@ object ImageDecode {
     }
 
     /**
-     * Decodifica [path] para mostrarse a [reqPx] px en su lado mayor sin exceder [maxPixels].
+     * Decodifica [path] a [reqPx] en su lado mayor sin exceder [maxPixels]. Para una miniatura
+     * [cropSize] permite reducir más si ambos lados siguen cubriendo el recorte CENTER_CROP.
      * Devuelve null si el archivo no es una imagen válida, [reqPx] no es positivo u ocurre OOM.
      */
     fun decodeForDisplay(
         path: String,
         reqPx: Int,
         config: Bitmap.Config = Bitmap.Config.ARGB_8888,
-        maxPixels: Long = DEFAULT_MAX_PIXELS
+        maxPixels: Long = DEFAULT_MAX_PIXELS,
+        cropSize: Size? = null
     ): Bitmap? {
         if (reqPx <= 0 || maxPixels < 4L || path.isBlank()) return null
         val bounds = readBounds(path) ?: return null
@@ -42,6 +45,9 @@ object ImageDecode {
 
         val sample = maxOf(
             calcularInSampleSize(effectiveW, effectiveH, reqPx),
+            if (cropSize != null && cropSize.width > 0 && cropSize.height > 0) {
+                Integer.highestOneBit(minOf(effectiveW / cropSize.width, effectiveH / cropSize.height))
+            } else 1,
             WallpaperGeometry.sampleForPixelBudget(effectiveW, effectiveH, maxPixels)
         )
         val opts = BitmapFactory.Options().apply {

@@ -36,6 +36,36 @@ class HomeProfileAvatarRuntimeTest {
         f.main { assertEquals("A superseded photo replaced the fallback", ImageView.ScaleType.CENTER_INSIDE, f.view.scaleType) }
     }
 
+    @Test fun changingProfileBeforeDeliveryShowsTheNewDriversPhoto() = Fixture().use { f ->
+        lateinit var pending: Job
+        f.main {
+            f.profiles.putString(Prefs.Key.FOTO_RUBEN, f.secondPhoto.path)
+            f.controller.renderAvatar(f.view)
+            pending = f.scope.coroutineContext[Job]!!.children.single()
+            f.profiles.putString(Prefs.Key.PERFIL_ACTIVO, ProfilePrefsManager.PROFILE_RUBEN)
+        }
+        f.await(pending)
+        f.scope.coroutineContext[Job]!!.children.toList().forEach(f::await)
+        f.main {
+            assertEquals(ProfilePrefsManager.PROFILE_RUBEN, f.profiles.activeProfile)
+            assertEquals(Color.BLUE, (f.view.drawable as BitmapDrawable).bitmap.getPixel(0, 0))
+        }
+    }
+
+    @Test fun deletingPhotoBeforeDeliveryPreventsItFromReappearing() = Fixture().use { f ->
+        lateinit var pending: Job
+        f.main {
+            f.controller.renderAvatar(f.view)
+            pending = f.scope.coroutineContext[Job]!!.children.single()
+            f.profiles.remove(Prefs.Key.FOTO_PAPA)
+        }
+        f.await(pending)
+        f.main {
+            assertNotNull(f.view.drawable)
+            assertEquals(ImageView.ScaleType.CENTER_INSIDE, f.view.scaleType)
+        }
+    }
+
     @Test fun closingCancelsTheQueuedPhotoAndPreservesTheView() = Fixture().use { f ->
         lateinit var pending: Job
         f.main {
@@ -81,6 +111,7 @@ class HomeProfileAvatarRuntimeTest {
         private val prefix = "avatar-${UUID.randomUUID()}-"
         private val stores = mutableSetOf<String>()
         private val photo = File(target.cacheDir, "${prefix}photo.png")
+        val secondPhoto = File(target.cacheDir, "${prefix}second.png")
         private val scenario = ActivityScenario.launch(MapSettingsTestActivity::class.java)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         lateinit var profiles: ProfilePrefsManager
@@ -92,6 +123,8 @@ class HomeProfileAvatarRuntimeTest {
             try {
                 source.eraseColor(Color.RED)
                 photo.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                source.eraseColor(Color.BLUE)
+                secondPhoto.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             } finally { source.recycle() }
             main { activity ->
                 val context = object : ContextWrapper(target) {
@@ -125,6 +158,7 @@ class HomeProfileAvatarRuntimeTest {
             scenario.close()
             delivered?.takeUnless { it.isRecycled }?.recycle()
             photo.delete()
+            secondPhoto.delete()
             stores.forEach { target.deleteSharedPreferences(it) }
         }
     }

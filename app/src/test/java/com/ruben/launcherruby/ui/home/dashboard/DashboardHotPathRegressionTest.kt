@@ -43,6 +43,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class DashboardHotPathRegressionTest {
+    @Test
+    fun stationaryTripFormatsDistanceOnceAndTimeOnlyAsMinutesChange() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        mockkObject(HomeTelemetryFormatter)
+        try {
+            controller.bindShell()
+            for (second in 1L..61L) controller.onTripTick(0, second * 1000, second * 1000)
+            assertEquals("0:01", binding.txtTripTimePerf.text.toString())
+            assertEquals("0.0", binding.txtTripDistPerf.text.toString())
+            verify(exactly = 1) { HomeTelemetryFormatter.formatTripDistance(any(), any()) }
+            verify(exactly = 2) { HomeTelemetryFormatter.formatTripTime(any()) }
+            controller.onTripTick(180, 62_000, 62_000)
+            assertEquals("1", binding.txtTripAvgSpeedPerf.text.toString())
+            controller.onTripTick(0, 63_000, 63_000)
+            assertEquals("3", binding.txtTripAvgSpeedPerf.text.toString())
+            repeat(60) { controller.onTripTick(0, 64_000L + it * 1000L, 64_000L + it * 1000L) }
+            assertEquals("0:02", binding.txtTripTimePerf.text.toString())
+            assertEquals("1", binding.txtTripAvgSpeedPerf.text.toString())
+        } finally {
+            unmockkObject(HomeTelemetryFormatter)
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
 
     @Test
     fun cardAndPerformanceKeepTheLastRpmFromABurst() {

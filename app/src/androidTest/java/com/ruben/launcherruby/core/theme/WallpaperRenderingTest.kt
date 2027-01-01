@@ -102,6 +102,26 @@ class WallpaperRenderingTest {
         }
     }
 
+    @Test fun trimmingDuringLoadStillDisplaysTheWallpaperWithoutRefillingTheCache() {
+        Fixture().use { f ->
+            f.prefs.putString(Prefs.Key.WALLPAPER_PATH, f.image("trim.png", Color.RED))
+            instrumentation.runOnMainSync {
+                f.render()
+                LauncherBackgrounds.trimCache()
+            }
+            val displayed = f.awaitBitmap(Color.RED)
+            instrumentation.runOnMainSync {
+                assertFalse(displayed.isRecycled)
+                assertFalse(LauncherBackgrounds.renderCachedWallpaper(ImageView(f.target), f.prefs))
+                f.render()
+            }
+            f.awaitIdle()
+            instrumentation.runOnMainSync {
+                assertTrue(LauncherBackgrounds.renderCachedWallpaper(ImageView(f.target), f.prefs))
+            }
+        }
+    }
+
     @Test fun corruptPreparedCopyFallsBackToTheOriginal() {
         Fixture().use { f ->
             f.prefs.putString(Prefs.Key.WALLPAPER_PATH, f.image("original.png", Color.RED))

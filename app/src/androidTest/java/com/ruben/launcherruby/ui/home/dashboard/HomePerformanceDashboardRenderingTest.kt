@@ -132,6 +132,28 @@ class HomePerformanceDashboardRenderingTest {
         override fun afterTextChanged(s: Editable?) {}
     }
 
+    @Test fun tripUpdatesOnlyVisibleChangesAndRestoresUnitsAfterInvalidation() = instrumentation.runOnMainSync {
+        val f = fixture()
+        try {
+            val time = TextWrites(f.binding.txtTripTimePerf)
+            val distance = TextWrites(f.binding.txtTripDistPerf)
+            for (second in 1L..61L) f.controller.onTripTick(60, second * 1000, second * 1000)
+            assertEquals("0:01", f.binding.txtTripTimePerf.text.toString())
+            assertEquals("1.0", f.binding.txtTripDistPerf.text.toString())
+            assertEquals(1, time.count)
+            assertEquals(10, distance.count)
+            f.controller.setSpeedUnit(false)
+            assertEquals("0.6", f.binding.txtTripDistPerf.text.toString())
+            assertEquals("37", f.binding.txtTripAvgSpeedPerf.text.toString())
+            f.binding.txtTripTimePerf.text = "--"
+            f.controller.invalidateTelemetryCache()
+            assertEquals("0:01", f.binding.txtTripTimePerf.text.toString())
+            assertEquals(11, distance.count)
+        } finally {
+            f.controller.destroy()
+        }
+    }
+
     @Test fun tripDataTapKeepsTotals() = instrumentation.runOnMainSync {
         val f = fixture()
         f.trip.tick(60, 1000L, 1000L)

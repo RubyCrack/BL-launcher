@@ -17,7 +17,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
-    <androidx.constraintlayout.widget.ConstraintLayout
+    <com.ruben.launcherruby.ui.home.dashboard.ClassicMainSurface
         android:id="@+id/classicMainSurface"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -911,5 +911,5 @@
                     android:layout_weight="1.15" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
-    </androidx.constraintlayout.widget.ConstraintLayout>
+    </com.ruben.launcherruby.ui.home.dashboard.ClassicMainSurface>
 </androidx.constraintlayout.widget.ConstraintLayout>

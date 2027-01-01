@@ -25,6 +25,8 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
     private lateinit var time: TextView
     private lateinit var total: TextView
     private lateinit var controls: View
+    private lateinit var selector: View
+    private lateinit var playlists: View
     private lateinit var wave: View
     private lateinit var play: View
     private lateinit var previous: View
@@ -46,6 +48,8 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         total=findViewById(R.id.txtTimeTotal)
         total.fontFeatureSettings="tnum"
         controls=findViewById(R.id.controlsLayout); wave=findViewById(R.id.radioWaveView)
+        selector=findViewById(R.id.btnSelectorMusica)
+        playlists=findViewById(R.id.btnSpotifyPlaylists)
         play=findViewById(R.id.btnPlayPause); previous=findViewById(R.id.btnPrev); following=findViewById(R.id.btnNext)
         modes=listOf(findViewById(R.id.btnShuffle),findViewById(R.id.btnRepeat))
         titleSize=title.textSize
@@ -95,10 +99,14 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val waveInline=waveVisible && (panoramic || compactTransport) &&
             (ringTimesFlanking || (radio && contentWidth-fullHeightAlbumSize>=minRadioRight))
         val fullHeightAlbum=waveInline || (panoramic && !waveVisible)
+        val timelineBeforeActions = topSpace - laneHeight - dp(2) < dp(56)
+        val reserveTimes = !fullHeightAlbum && timelineBeforeActions && total.visibility == VISIBLE
+        val timelineInset = dp(if (reserveTimes) 6 else 12)
         val albumSize=if(fullHeightAlbum) {
             fullHeightAlbumSize
         } else {
-            minOf(dp(if(roomy) 124 else 112),(topSpace-if(waveVisible) dp(28) else 0).coerceAtLeast(1))
+            val size = minOf(dp(if(roomy) 124 else 112),(topSpace-if(waveVisible) dp(28) else 0).coerceAtLeast(1))
+            if (reserveTimes) minOf(size, albumWidthBesideTimes(contentWidth, timelineInset)) else size
         }
         val targetMaxWidth=dp(if(ringTimesFlanking) 256 else if(ringActive && panoramic) 320 else 260)
         val targetControlMargin=dp(if(ringTimesFlanking) 48 else if(contentWidth < dp(308)) 0 else 6)
@@ -200,14 +208,14 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             else -> TimelinePlacement(
                 startToStart = if(centeredTimeline) LayoutParams.PARENT_ID else LayoutParams.UNSET,
                 startToEnd = if(centeredTimeline) LayoutParams.UNSET else R.id.cardAlbum,
-                endToEnd = if (topSpace - laneHeight - dp(2) >= dp(56)) LayoutParams.PARENT_ID else LayoutParams.UNSET,
-                endToStart = if (topSpace - laneHeight - dp(2) < dp(56)) R.id.btnSpotifyPlaylists else LayoutParams.UNSET,
+                endToEnd = if (timelineBeforeActions) LayoutParams.UNSET else LayoutParams.PARENT_ID,
+                endToStart = if (timelineBeforeActions) R.id.btnSpotifyPlaylists else LayoutParams.UNSET,
                 topToTop = LayoutParams.UNSET,
                 topToBottom = R.id.classicMusicMetadataBottom,
                 bottomToTop = R.id.controlsLayout,
                 bottomToBottom = LayoutParams.UNSET,
                 bias = if(expandedTimeline && panoramic) .55f else if(expandedTimeline) 1f else .75f,
-                marginStart = if(centeredTimeline) 0 else dp(12),
+                marginStart = if(centeredTimeline) 0 else timelineInset,
                 marginEnd = 0
             )
         }
@@ -281,6 +289,15 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             wave.layoutParams=waveParams; changed=true
         }
         if(changed) super.onMeasure(widthMeasureSpec,heightMeasureSpec)
+    }
+
+    private fun albumWidthBesideTimes(contentWidth: Int, inset: Int): Int {
+        // Both labels use tabular figures. Budget for the duration twice to avoid resizing at 10:00.
+        val labelWidth = kotlin.math.ceil(total.paint.measureText(total.text, 0, total.length())).toInt()
+        val playlistWidth = if (playlists.visibility == GONE) 0 else
+            playlists.measuredWidth + (playlists.layoutParams as LayoutParams).marginEnd
+        val room = contentWidth - selector.measuredWidth - playlistWidth - inset - 2 * labelWidth - dp(4)
+        return room.coerceAtLeast(dp(34)) // 30dp app icon with its 4dp inset.
     }
 
     private fun dp(value: Int)=(value*resources.displayMetrics.density+.5f).toInt()

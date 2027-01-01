@@ -112,6 +112,14 @@ class HomeClassicConnectivityControllerTest {
             ClassicConnectivityRenderPolicy.changedRows(previous = null, current = state)
         )
         assertEquals(
+            ClassicConnectivityRowChanges(bluetooth = true, wifi = true, gps = false),
+            ClassicConnectivityRenderPolicy.changedRows(previous = null, current = state, previousGps = state.gps)
+        )
+        assertEquals(
+            ClassicConnectivityRowChanges(bluetooth = false, wifi = false, gps = true),
+            ClassicConnectivityRenderPolicy.changedRows(state, state, state.gps.copy(detail = "Sin fix"))
+        )
+        assertEquals(
             ClassicConnectivityRowChanges(bluetooth = false, wifi = false, gps = false),
             ClassicConnectivityRenderPolicy.changedRows(previous = state, current = state)
         )

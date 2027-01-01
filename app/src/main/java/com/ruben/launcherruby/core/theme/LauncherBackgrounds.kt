@@ -65,6 +65,7 @@ object LauncherBackgrounds {
     // Main owns the cache; displayed bitmaps remain valid in other Activities until the GC releases them.
     @Volatile private var cachedWallpaper: WallpaperCache? = null
     @Volatile private var cacheGeneration = 0L
+    private var trimGeneration = 0L
 
     private fun sources(prefs: ProfilePrefsManager): Sources? {
         val prepared = prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)?.takeIf(String::isNotBlank)
@@ -103,6 +104,7 @@ object LauncherBackgrounds {
     /** Drops only the cached bitmap reference under memory pressure without recycling displayed views. */
     @MainThread
     fun trimCache() {
+        trimGeneration++
         cachedWallpaper = null
     }
 
@@ -134,6 +136,7 @@ object LauncherBackgrounds {
         if (!renderCachedWallpaper(img, profilePrefs)) renderDefault(img, profilePrefs)
         val cached = cachedWallpaper?.takeIf { it.sources == configured }
         val requestedCacheGeneration = cacheGeneration
+        val requestedTrimGeneration = trimGeneration
         // The view owns the callbacks. A slow decode must not retain the retired dashboard.
         val targetRef = WeakReference(img)
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -146,7 +149,10 @@ object LauncherBackgrounds {
                 if (request.job !== coroutineContext[Job] || !request.alive() ||
                     request.cacheGeneration != cacheGeneration || sources(profilePrefs) != configured) return@launch
                 val result = checkNotNull(loaded)
-                cachedWallpaper = WallpaperCache(configured, result.files, result.bitmap)
+                // A trim retires cache writes, but the live view still needs its image.
+                if (requestedTrimGeneration == trimGeneration || result.bitmap == null) {
+                    cachedWallpaper = WallpaperCache(configured, result.files, result.bitmap)
+                }
                 published = true
                 if (result.bitmap == null) {
                     renderDefault(current, profilePrefs)

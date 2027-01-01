@@ -18,6 +18,7 @@ import com.ruben.launcherruby.ui.activities.AdminActivity
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.settings.SettingsImageController
+import com.ruben.launcherruby.ui.settings.SettingsPalettePolicy
 import com.ruben.launcherruby.ui.settings.SettingsResetController
 import com.ruben.launcherruby.ui.settings.SettingsUserController
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
@@ -178,6 +179,12 @@ class MainProfileControllersTest {
             assertNotNull("Fallback drawable must remain visible when file is missing", binding.imgUserPhoto.drawable)
             assertEquals(ColorStateList.valueOf(Color.WHITE), binding.imgUserPhoto.imageTintList)
             assertEquals(28, binding.imgUserPhoto.paddingLeft)
+            profilePrefs.putString(Prefs.Key.UI_THEME, "Light")
+            controller.refreshTheme()
+            assertEquals(
+                SettingsPalettePolicy.forTheme("Light")!!.textSecondary,
+                binding.imgUserPhoto.imageTintList!!.defaultColor
+            )
 
             // Active profile malformed photo type + blank name on RUBEN must fall back cleanly.
             prefs.edit()

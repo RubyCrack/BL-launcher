@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.ExifInterface
+import android.util.Size
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -70,6 +71,12 @@ class ImageDecodeBehaviorTest {
             } finally {
                 decoded?.recycle()
             }
+
+            val cropped = requireNotNull(ImageDecode.decodeForDisplay(file.path, 1024, cropSize = Size(50, 180)))
+            try {
+                assertEquals(50, cropped.width)
+                assertEquals(200, cropped.height)
+            } finally { cropped.recycle() }
 
             assertNull(ImageDecode.decodeForDisplay(file.path, reqPx = 0))
             assertNull(ImageDecode.decodeForDisplay(File(dir, "missing.jpg").path, reqPx = 100))

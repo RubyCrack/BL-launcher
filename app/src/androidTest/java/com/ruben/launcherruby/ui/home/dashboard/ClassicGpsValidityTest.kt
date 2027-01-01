@@ -196,6 +196,7 @@ class ClassicGpsValidityTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val calls = AtomicInteger()
+        val gpsWrites = AtomicInteger()
         lateinit var owner: Owner
         lateinit var controller: HomeClassicConnectivityController
         lateinit var gps: HomeClassicConnectivityController.RowViews
@@ -204,6 +205,7 @@ class ClassicGpsValidityTest {
             owner = Owner()
             fun row() = HomeClassicConnectivityController.RowViews(ImageView(context), TextView(context), TextView(context))
             gps = row(); bluetooth = row()
+            gps.detail.doAfterTextChanged { gpsWrites.incrementAndGet() }
             controller = HomeClassicConnectivityController(context, owner.lifecycleScope, bluetooth, row(), gps) {
                 assertNotSame(Looper.getMainLooper(), Looper.myLooper())
                 val call = calls.incrementAndGet()
@@ -221,13 +223,16 @@ class ClassicGpsValidityTest {
         try {
             assertTrue(entered.await(3, TimeUnit.SECONDS))
             instrumentation.runOnMainSync {
+                gpsWrites.set(0)
                 controller.onGpsStatus(HomeGpsStatus.STALE)
+                repeat(5) { controller.onGnssSignal(signal) }
                 assertEquals("Sin fix", gps.detail.text.toString())
             }
             release.countDown()
             await { bluetooth.detail.text.toString() == "sample 1" }
             instrumentation.runOnMainSync {
                 assertEquals("Sin fix", gps.detail.text.toString())
+                assertEquals("Only the change to stale should redraw GPS", 1, gpsWrites.get())
                 controller.stop()
                 owner.lifecycleScope.cancel()
             }
