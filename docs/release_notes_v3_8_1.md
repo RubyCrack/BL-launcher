@@ -1,8 +1,8 @@
-versionCode: 67
+versionCode: 68
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
-> **Fecha**: 2026-12-31
+> **Fecha**: 2027-01-01
 
 > [!NOTE]
 > **Canal pre-release.** Entrega preliminar de la serie **v3.8.1**, enfocada en diagnósticos OBD-II / C4 (FAP, DTC, Eolys, presión de rail y marcha estimada), consumo instantáneo filtrado (`> 30 km/h`), fluidez de Classic minimal y Home, seguridad en marcha en Ajustes, accesibilidad del cajón de aplicaciones/dock y control directo de LEDs físicos en radios Jancar AC8257.
@@ -14,8 +14,8 @@ versionCode: 67
 ### 🚘 CANBus y consumo
 - **Consumo instantáneo filtrado por velocidad (`> 30 km/h`):** Oculta las lecturas cuando la velocidad es `<= 30 km/h` o no está disponible, usando la misma cadena `CAN ?: OBD ?: GPS` para consumo instantáneo y media acumulada. El registro de diagnóstico conserva el valor crudo junto con el estado de filtrado.
 - **Alarmas PSA tolerantes a nulos:** Se omiten entradas `Parcelable` nulas sin descartar las alertas válidas. Puertas, luces, intermitentes y temperatura exterior vencen según su propia última lectura, aunque sigan llegando RPM u otros datos CANBUS.
-- **Herramientas de telemetría:** `scripts/analyze-fuel-telemetry.py` alineado al umbral `> 30 km/h` y nuevo analizador CAN PSA.
-- **Continuidad de telemetría:** Se preservan las lecturas válidas durante transiciones de alimentación y se evita reutilizar datos caducados al recuperar la conexión.
+- **Herramientas de telemetría:** `scripts/analyze-fuel-telemetry.py` alineado al umbral `> 30 km/h`, soporte OBD-only, verificación de continuidad GPS/OBD y nuevo analizador CAN PSA. `scripts/benchmark_music.py` valida bloques `gfxinfo` sin ambigüedad y mantiene restauración *fail-closed* de reproducción.
+- **Continuidad de telemetría:** Se preservan las lecturas válidas durante transiciones de alimentación, se fusiona el muestreo de consumo instantáneo y media bajo un mismo lock (`stateLock`) pausando el histórico al cambiar de fuente, se valida la restauración de totales guardados y se evita reutilizar datos caducados al recuperar la conexión.
 
 ### 🔌 OBD2, FAP/DPF, DTC y Eolys
 - **Parseo CAN unificado y códigos de avería (DTC):** Unificado el parseo `ATH1` y añadida la lectura de DTC PSA mediante `ObdDtc`.
@@ -33,6 +33,8 @@ versionCode: 67
 - **Menos *jank* en Classic minimal:** Tarjetas pre-mezcladas opacas, *glows* (`neon`/`thermal`/`metal`) desactivados en `minimal`, `RadioWaveView` opaco sin degradado cuando `!isThermalGlowEnabled` y sincronización con `postOnAnimationDelayed`. Classic, Card y Performance evitan actualizar elementos ocultos y recuperan los valores al mostrarlos. Se corrigió el recorte de la aguja sobre la velocidad digital.
 - **Performance y efectos visuales:** La lectura FAP se limpia al pausar y se recupera al reanudar; Canvas aplica modo e intensidad juntos; los indicadores omiten el halo metálico en `WARM` y `HOT`; y la batería reutiliza `resolveBatteryVoltage()` (`0142` / `ATRV`). Las métricas de frames activan sus listeners bajo demanda y los liberan cuando dejan de ser necesarios.
 - **Trabajo gráfico en segundo plano:** El vinilo, el ecualizador y los fondos reducen sus actualizaciones cuando Home queda oculto y recuperan su presentación al volver.
+- **Diagnósticos y memoria en Home:** `FrameMetricsLogger` y `FrameStatsAccumulator` usan presupuestos según tasa de refresco y filtran etapas no finitas (`NaN`/`n/a`). `HomeMemoryOptimizer` reduce asignaciones y revalida procesos y acceso a notificaciones tras consultas lentas para evitar ventanas TOCTOU.
+- **Classic compacto y recorte de imágenes:** Nueva superficie `ClassicMainSurface` que comparte cabecera en pantallas `< 420dp`, conectividad Classic sin redibujos GPS redundantes y recorte `CENTER_CROP` exacto en `ImageDecode` y vistas de perfil/fondo.
 
 ### 🎵 Música, radio y Spotify
 - **Ecualizador de radio y fondo:** `ClassicMusicPanelLayout` coloca `radioWaveView` a la derecha del álbum sin recortes ni solapes; `RadioWaveView` pausa la captura con tamaño `0×0`; y el fondo dinámico en Classic es opaco (`alpha = 1f`) en radio y `0.72` en Spotify/apps de música.
@@ -41,14 +43,15 @@ versionCode: 67
 - **Cambios de fuente y carátulas:** Se refuerza la continuidad entre radio, Bluetooth y Spotify, la publicación de carátulas y la recuperación del fondo. Se ajustan la legibilidad, los controles y las animaciones del widget en Classic, Card y Performance.
 
 ### 📱 Cajón de aplicaciones y dock
-- **Carga de iconos y caché:** Nuevo `DispatcherProvider.iconLoader` dedicado para no competir con telemetría/GPS; `AppIconCache` mide tamaño real en memoria (`allocationByteCount / 1024`), reescala iconos grandes y cachea fallos negativos para evitar IPC repetido.
-- **Fluidez y estabilidad:** `launchMode="singleTop"` y `uiMode` en el manifest, estado de error con botón **Reintentar**, actualizaciones parciales de estilo (`PAYLOAD_STYLE`), `loadLabel` protegido y ordenación alfabética española mediante `Collator`.
+- **Carga de iconos y caché:** Nuevo `DispatcherProvider.iconLoader` dedicado para no competir con telemetría/GPS; `AppIconCache` mide tamaño real en memoria (`allocationByteCount / 1024`), reescala iconos grandes y cachea fallos negativos para evitar IPC repetido. `AppRegistryManager` recupera fallos previos de registro y `JancarAppCatalog` cachea respaldos por escaneo sin usar lanzador en accesos directos CAN con `dataUri`.
+- **Fluidez y estabilidad:** `launchMode="singleTop"` y `uiMode` en el manifest, estado de error con botón **Reintentar**, actualizaciones parciales de estilo (`PAYLOAD_STYLE`), `loadLabel` protegido, bloqueo de doble toque en `AppSelectionDialog` y ordenación alfabética española mediante `Collator`.
 - **Accesibilidad:** Descripciones específicas en los 6 botones del dock inferior, rol `Button` y acción de pulsación larga anunciada en las celdas del cajón, título marcado como encabezado y mejoras de espaciado y barra de scroll.
 
 ### ⚙️ Ajustes, seguridad en marcha y accesibilidad
 - **Seguridad:** Confirmación y guardia de conducción (`DrivingActionGuard`) en instalación OTA y botón **Salir**; aviso explícito cuando el estado de conducción es desconocido (`UNKNOWN`); y botón de depuración `btnPreviewPhoneCard` visible solo en `BuildConfig.DEBUG`. Se refuerza la recuperación de sesiones y de actualizaciones incompletas.
 - **Ciclo de vida y fugas:** `FLAG_KEEP_SCREEN_ON` aplicado al volver a Ajustes (`onResume()`); cierre de diálogos y liberación de listeners en GPS, imágenes (sin ciclo `WeakHashMap` ni retención de `wallpaperMutex`), Tweaks de Android (`unbind()`) y popups de música.
-- **Wi-Fi y GPS:** Cabecera Wi-Fi compactada para dar espacio a la lista de redes y detección de ubicación/permiso desactivado en Android 9; teclado en GPS con `adjustPan|stateHidden` y `flagNoExtractUi`, pistas (`hint`), `labelFor` y normalización de coma decimal (`,` → `.`).
+- **Wi-Fi y GPS:** Cabecera Wi-Fi compactada para dar espacio a la lista de redes, emparejamiento de red activa por BSSID con respaldo por SSID único, refresco sin `startScan()` en `NETWORK_STATE_CHANGED_ACTION` y detección de ubicación/permiso desactivado en Android 9; teclado en GPS con `adjustPan|stateHidden` y `flagNoExtractUi`, pistas (`hint`), `labelFor` y normalización de coma decimal (`,` → `.`).
+- **OTA y clima:** Parseo único del catálogo beta OTA, validación estricta de `versionCode`, protección de pares sustitutos UTF-16 en notas y actualización de progreso sin redibujar toda la ficha. `WeatherManager` agrupa ráfagas GPS de 1 Hz por ciclo de encendido y mantiene la edad monotónica de caché.
 - **Avanzado y apariencia:** Estado de telemetría actualizado al combinar `health`, CAN, CarService y MCU; muestreador de recursos persistido con `by lazy` y lectura real de `_SC_CLK_TCK`; polling automático de tema activo solo en modo `auto`; contraste ON/OFF mejorado en `SwitchCompat` y `SeekBar`; avatar de Perfil adaptado al tema Claro/Oscuro; etiquetas de accesibilidad en los 6 interruptores de Movimiento; y fila *Launcher principal* alineada en horizontal en *Permisos del sistema*.
 - **Freeform sin barra superior (Waze, Android 9):** Nuevo servicio de accesibilidad opcional `FreeformCaptionCollapseService` («BlackBird Freeform») con acceso directo y estado real en *Ajustes → Pantalla y GPS* (`Ocultar barra superior de Waze`). Sin root ni Shizuku, desplaza el arranque `16 px` a la derecha y realiza un único ajuste táctil de borde izquierdo usando la diferencia de ancho (evitando el offset `-40 px` de `surfaceInsets` en Android 9) para colapsar `android:id/caption` a `GONE` y recuperar los `42 px` reales del mapa.
 
