@@ -8,8 +8,11 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.widget.FrameLayout
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.models.AppInfo
@@ -23,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -142,6 +146,37 @@ class AppIconCacheContractTest {
     }
 
     @Test
+    fun trimDuringActivityLookupDoesNotRefillPackageCacheFromTheFallback() {
+        val pkg = "test.trim.fallback"
+        val component = ComponentName(pkg, "$pkg.MainActivity")
+        var decodes = 0
+        val context = fakeIconContext(pkg, 0, onActivityLookup = { AppIconCache.trim() }) {
+            decodes++
+            ColorDrawable(Color.CYAN)
+        }
+        val icon = AppIconCache.load(context, component) as ColorDrawable
+        assertEquals(Color.CYAN, icon.color)
+        assertNull(AppIconCache[component])
+        assertNull(AppIconCache[pkg])
+        assertNotNull(AppIconCache.load(context, pkg))
+        assertEquals(2, decodes)
+    }
+
+    @Test
+    fun invalidatedActivityLookupCannotStartAnObsoletePackageDecode() {
+        val pkg = "test.invalidate.fallback"
+        val component = ComponentName(pkg, "$pkg.MainActivity")
+        var decodes = 0
+        val context = fakeIconContext(pkg, 0, onActivityLookup = { AppIconCache.invalidate(pkg) }) {
+            decodes++
+            ColorDrawable(Color.RED)
+        }
+        assertNull(AppIconCache.load(context, component))
+        assertEquals(0, decodes)
+        assertNull(AppIconCache[pkg])
+    }
+
+    @Test
     fun componentWithExplicitActivityIconRemainsDistinctAndClearsOnTrim() {
         val pkg = "com.ruben.test.distinct"
         val component = ComponentName(pkg, "$pkg.AltActivity")
@@ -165,10 +200,36 @@ class AppIconCacheContractTest {
         assertNull(AppIconCache[pkg])
     }
 
+    @Test
+    @Config(qualifiers = "mdpi")
+    fun oversizedActivityIconIsScaledBeforeItReachesTheViewAndCache() {
+        val component = ComponentName("test.large", "test.large.Main")
+        val source = Bitmap.createBitmap(1024, 512, Bitmap.Config.ARGB_8888)
+        val context = fakeIconContext(
+            pkg = component.packageName,
+            activityIconRes = 42,
+            activityDrawableProvider = { BitmapDrawable(RuntimeEnvironment.getApplication().resources, source) },
+            packageDrawableProvider = { ColorDrawable(Color.BLUE) }
+        )
+        try {
+            val loaded = AppIconCache.load(context, component) as BitmapDrawable
+            assertEquals(192, loaded.bitmap.width)
+            assertEquals(96, loaded.bitmap.height)
+            val cached = AppIconCache[component] as BitmapDrawable
+            assertNotSame(loaded, cached)
+            assertEquals(loaded.bitmap, cached.bitmap)
+            assertFalse(source.isRecycled)
+        } finally {
+            AppIconCache.trim()
+            source.recycle()
+        }
+    }
+
     private fun fakeIconContext(
         pkg: String,
         activityIconRes: Int,
-        activityDrawableProvider: () -> ColorDrawable = { ColorDrawable(Color.TRANSPARENT) },
+        activityDrawableProvider: () -> Drawable = { ColorDrawable(Color.TRANSPARENT) },
+        onActivityLookup: () -> Unit = {},
         packageDrawableProvider: () -> ColorDrawable
     ): Context {
         val app = RuntimeEnvironment.getApplication()
@@ -189,7 +250,10 @@ class AppIconCacheContractTest {
             every { getDrawableForDensity(99, any(), null) } answers { packageDrawableProvider() }
         }
         val mockPm = mockk<PackageManager>(relaxed = true) {
-            every { getActivityInfo(any(), any<Int>()) } returns activityInfo
+            every { getActivityInfo(any(), any<Int>()) } answers {
+                onActivityLookup()
+                activityInfo
+            }
             every { getApplicationInfo(pkg, any<Int>()) } returns appInfo
             every { getResourcesForApplication(any<ApplicationInfo>()) } returns mockRes
         }

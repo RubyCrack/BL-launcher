@@ -79,7 +79,7 @@ internal class AppSelectionAdapter(
         holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
 
         val appContext = holder.itemView.context.applicationContext
-        holder.loadJob = adapterScope.launch(DispatcherProvider.telemetry) {
+        holder.loadJob = adapterScope.launch(DispatcherProvider.iconLoader) {
             val icon: Drawable? = try {
                 AppIconCache.load(appContext, pkg)
             } catch (e: CancellationException) {

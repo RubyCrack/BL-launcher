@@ -30,14 +30,14 @@ class AppSelectionDialogTest {
         controller.setup()
         var dismissed = false
         var dismissedDialog: androidx.appcompat.app.AlertDialog? = null
-        var selectedPkg: String? = null
+        val selections = mutableListOf<String>()
         try {
             val dialog = AppSelectionDialog.show(
                 activity = activity,
                 title = "Apps",
                 options = listOf("Waze" to "com.waze"),
                 freeformWidth = 360,
-                onSelect = { _, pkg -> selectedPkg = pkg },
+                onSelect = { _, pkg -> selections += pkg },
                 onDismiss = {
                     dismissed = true
                     dismissedDialog = it
@@ -57,10 +57,12 @@ class AppSelectionDialogTest {
                 View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY)
             )
             list.layout(0, 0, 360, 320)
-            list.findViewHolderForAdapterPosition(0)!!.itemView.performClick()
+            val row = list.findViewHolderForAdapterPosition(0)!!.itemView
+            row.performClick()
+            row.performClick()
             ShadowLooper.idleMainLooper()
 
-            assertEquals("com.waze", selectedPkg)
+            assertEquals(listOf("com.waze"), selections)
             assertTrue(dismissed)
             assertTrue(dismissedDialog === dialog)
             assertNull(list.adapter)

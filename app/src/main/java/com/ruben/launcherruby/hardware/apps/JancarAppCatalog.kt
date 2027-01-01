@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 
 object JancarAppCatalog {
 
@@ -164,8 +167,10 @@ object JancarAppCatalog {
         }
     }
 
-    fun availableRadioSettings(context: Context): List<Entry> =
-        (radioSettings + vehicleInfoShortcuts).filter { resolveComponent(context, it) != null }
+    fun availableRadioSettings(context: Context): List<Entry> {
+        val fallbacks = mutableMapOf<String, ComponentName?>()
+        return (radioSettings + vehicleInfoShortcuts).filter { resolveComponent(context, it, fallbacks) != null }
+    }
 
     fun isLaunchable(context: Context, packageName: String): Boolean =
         createLaunchIntent(context, packageName) != null
@@ -178,7 +183,18 @@ object JancarAppCatalog {
         return if (component != null) {
             explicitLaunchIntent(component)
         } else {
+            packageLaunchIntent(context, packageName)
+        }
+    }
+
+    private fun packageLaunchIntent(context: Context, packageName: String): Intent? {
+        if (packageName.isBlank()) return null
+        return try {
             context.packageManager.getLaunchIntentForPackage(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            null
         }
     }
 
@@ -238,24 +254,31 @@ object JancarAppCatalog {
             .firstOrNull { component -> isExportedActivity(pm, component) }
     }
 
-    private fun resolveComponent(context: Context, entry: Entry): ComponentName? =
-        resolveExplicitComponent(context, entry)
-            // Fallback: si ningún activity codificado resuelve (nombres que cambian entre builds
-            // OEM, p.ej. el Ecualizador com.jancar.audiosettings que no salía en el drawer), dejamos
-            // que Android resuelva el activity LAUNCHER real del paquete. Así el tile aparece aunque
-            // el nombre exacto haya cambiado. Los entries con dataUri (deep-link CAN) siempre
-            // resuelven por su activity explícito, así que no llegan aquí.
-            ?: context.packageManager.getLaunchIntentForPackage(entry.packageName)?.component
+    private fun resolveComponent(
+        context: Context,
+        entry: Entry,
+        fallbacks: MutableMap<String, ComponentName?>? = null
+    ): ComponentName? {
+        resolveExplicitComponent(context, entry)?.let { return it }
+        // Only the explicit CAN activity understands the vehicle shortcut URI.
+        if (entry.dataUri != null) return null
+        val pkg = entry.packageName
+        if (fallbacks != null && pkg in fallbacks) return fallbacks[pkg]
+        return packageLaunchIntent(context, pkg)?.component.also { fallbacks?.put(pkg, it) }
+    }
 
     private fun isExportedActivity(pm: PackageManager, component: ComponentName): Boolean =
         runCatching {
             pm.getActivityInfo(component, 0).exported
         }.getOrDefault(false)
 
-    fun getHiddenJancarApps(context: Context): List<AppInfo> {
+    @JvmOverloads
+    fun getHiddenJancarApps(context: Context, job: Job? = null): List<AppInfo> {
         val allHidden = frequentApps + radioSettings
+        val fallbacks = mutableMapOf<String, ComponentName?>()
         return allHidden.mapNotNull { entry ->
-            resolveComponent(context, entry)?.let { component ->
+            job?.ensureActive()
+            resolveComponent(context, entry, fallbacks)?.let { component ->
                 AppInfo(
                     label = entry.label,
                     packageName = component.packageName,

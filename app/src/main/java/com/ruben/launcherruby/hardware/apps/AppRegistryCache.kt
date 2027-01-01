@@ -21,6 +21,11 @@ internal class AppRegistryCache {
         packageRevisions[packageName] = ++revision
     }
 
+    fun invalidateAll() = synchronized(lock) {
+        revision++
+        mutableState.value?.forEach { packageRevisions[it.packageName] = revision }
+    }
+
     suspend fun load(scan: suspend () -> List<AppInfo>): List<AppInfo> = scanMutex.withLock {
         var result: List<AppInfo>?
         do {

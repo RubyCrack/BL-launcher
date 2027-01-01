@@ -15,7 +15,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -30,6 +32,7 @@ object AppRegistryManager {
     @Volatile
     private var receiverRegistered = false
     private val receiverLock = Any()
+    private var registrationGap = false
 
     // FIX-RESCAN-DEBOUNCE: en hardware lento (eMMC AC8257), un PACKAGE_REPLACED en
     // ráfaga (p.ej. el Play Store actualizando varias apps) disparaba un scanInstalledApps
@@ -96,17 +99,18 @@ object AppRegistryManager {
         val appContext = context.applicationContext
         val apps = loadApps(appContext)
         return if (Looper.myLooper() == Looper.getMainLooper()) {
-            withContext(DispatcherProvider.telemetry) { packageOptions(appContext, apps) }
+            withContext(DispatcherProvider.telemetry) { packageOptions(appContext, apps, coroutineContext[Job]) }
         } else {
-            packageOptions(appContext, apps)
+            packageOptions(appContext, apps, currentCoroutineContext()[Job])
         }
     }
 
-    internal fun packageOptions(context: Context, apps: List<AppInfo>): List<Pair<String, String>> =
+    internal fun packageOptions(context: Context, apps: List<AppInfo>, job: Job? = null): List<Pair<String, String>> =
         apps.groupBy { it.packageName }.mapNotNull { (packageName, entries) ->
-            val component = runCatching { JancarAppCatalog.createLaunchIntent(context, packageName) }
-                .getOrNull()?.component
+            job?.ensureActive()
+            val component = JancarAppCatalog.createLaunchIntent(context, packageName)?.component
                 ?: return@mapNotNull null
+            job?.ensureActive()
             val label = entries.firstOrNull { it.activityName == component.className }?.label
                 ?: runCatching {
                     context.packageManager.getActivityInfo(component, 0).loadLabel(context.packageManager).toString()
@@ -124,51 +128,58 @@ object AppRegistryManager {
                 addDataScheme("package")
             }
             // Package broadcasts originate from system UID, which can reach unexported receivers.
-            runCatching {
+            val registered = runCatching {
                 ContextCompat.registerReceiver(
                     context,
                     packageReceiver,
                     filter,
                     ContextCompat.RECEIVER_NOT_EXPORTED
                 )
-            }.onSuccess {
-                receiverRegistered = true
             }.onFailure { error ->
                 Log.w(TAG, "No se pudo registrar packageReceiver", error)
+            }.isSuccess
+            // Changes can be missed until registration succeeds, including same-label icon updates.
+            if (registrationGap && registered) {
+                AppIconCache.trim()
+                registry.invalidateAll()
             }
+            registrationGap = !registered
+            receiverRegistered = registered
         }
     }
 
-    private fun scanInstalledApps(context: Context): List<AppInfo> {
+    private suspend fun scanInstalledApps(context: Context): List<AppInfo> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val defaultActivities = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            .asSequence()
-            .map { it.activityInfo.packageName to it.activityInfo.name }
-            .toSet()
-        val apps = pm.queryIntentActivities(intent, 0).toList()
-
-        val standardApps = apps.asSequence()
+        val scan = currentCoroutineContext()
+        JancarMcuEventMonitor.state.first { it.powerAwake }
+        val packages = pm.queryIntentActivities(intent, 0).asSequence()
             .filterNot { it.activityInfo.packageName == context.packageName }
             .groupBy { it.activityInfo.packageName }
-            .map { (pkg, activities) ->
-                val resolved = activities.firstOrNull {
-                    (pkg to it.activityInfo.name) in defaultActivities
-                } ?: activities.first()
-                AppInfo(
-                    label = runCatching { resolved.loadLabel(pm).toString().trim() }
-                        .getOrDefault(pkg)
-                        .ifEmpty { pkg },
-                    packageName = pkg,
-                    activityName = resolved.activityInfo.name
-                )
-            }
-            .toList()
+        scan.ensureActive()
+        val defaultActivities = if (packages.values.any { it.size > 1 }) {
+            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                .mapTo(hashSetOf()) { it.activityInfo.packageName to it.activityInfo.name }
+        } else emptySet()
+
+        val standardApps = packages.map { (pkg, activities) ->
+            scan.ensureActive()
+            val resolved = activities.singleOrNull() ?: activities.firstOrNull {
+                (pkg to it.activityInfo.name) in defaultActivities
+            } ?: activities.first()
+            AppInfo(
+                label = runCatching { resolved.loadLabel(pm).toString().trim() }
+                    .getOrDefault(pkg)
+                    .ifEmpty { pkg },
+                packageName = pkg,
+                activityName = resolved.activityInfo.name
+            )
+        }
 
         // Inyectamos las apps ocultas chinas del catálogo OEM (Radio, Bluetooth, Música, AV-IN,
         // CarPlay/Android Auto, Video, Galería, Archivos, Grabadora, Navegador, Zlink, ajustes…).
         // Sólo se añaden las que realmente resuelven a una activity exportada en esta unidad.
-        val hiddenJancarApps = JancarAppCatalog.getHiddenJancarApps(context)
+        val hiddenJancarApps = JancarAppCatalog.getHiddenJancarApps(context, scan[Job])
 
         // FIX-DRAWER-DEDUP: por (paquete, activity), no solo paquete. El HOME OEM expone varias
         // tiles del MISMO paquete (com.jancar.music → "Música" y "BT música"; com.jancar.settings →

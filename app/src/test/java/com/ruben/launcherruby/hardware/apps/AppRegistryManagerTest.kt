@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -24,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -151,8 +154,103 @@ class AppRegistryManagerTest {
         AppRegistryManager.loadApps(failingContext)
         assertFalse(isReceiverRegistered())
 
-        AppRegistryManager.loadApps(app)
+        val pkg = "com.example.missed"
+        AppIconCache.loadCached(pkg) { ColorDrawable(Color.RED) }
+        val component = android.content.ComponentName(pkg, "$pkg.Main")
+        val pm = shadowOf(app.packageManager)
+        pm.addActivityIfNotPresent(component).exported = true
+        pm.addIntentFilterForActivity(component, IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        })
+        val refreshed = AppRegistryManager.loadApps(app)
         assertTrue(isReceiverRegistered())
+        assertNull("Icons from the unobserved period must be dropped", AppIconCache[pkg])
+        assertTrue("Packages added during the registration gap must appear", refreshed.any { it.packageName == pkg })
+        assertTrue(refreshed === AppRegistryManager.loadApps(app))
+    }
+
+    @Test fun cancelledSelectorStopsResolvingPackagesAfterTheCurrentLookup() = runTest {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        registryCache().load { List(30) { AppInfo("App $it", "example.app$it", "Main") } }
+        var lookups = 0
+        val request = async(Dispatchers.Default) {
+            val job = currentCoroutineContext()[Job]!!
+            val pm = mockk<PackageManager>()
+            every { pm.getLaunchIntentForPackage(any()) } answers {
+                lookups++
+                job.cancel()
+                null
+            }
+            AppRegistryManager.loadPackageApps(object : ContextWrapper(app) {
+                override fun getApplicationContext(): Context = this
+                override fun getPackageManager() = pm
+            })
+        }
+        request.join()
+        assertTrue(request.isCancelled)
+        assertEquals(1, lookups)
+    }
+
+    @Test fun drawerOnlyQueriesDefaultsWhenAPackageHasSeveralActivities() = runTest {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val pkg = "example.nav"
+        fun activity(label: String) = ResolveInfo().apply {
+            nonLocalizedLabel = label
+            activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.$label"; exported = true }
+        }
+        val first = activity("First")
+        val preferred = activity("Preferred")
+        var choices = listOf(first)
+        val flags = mutableListOf<Int>()
+        val pm = mockk<PackageManager>()
+        every { pm.queryIntentActivities(any(), any<Int>()) } answers {
+            val flag = secondArg<Int>()
+            flags += flag
+            if (flag == 0) choices else listOf(preferred)
+        }
+        every { pm.getActivityInfo(any(), 0) } throws PackageManager.NameNotFoundException()
+        every { pm.getLaunchIntentForPackage(any()) } returns null
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageManager() = pm
+        }
+        assertEquals("$pkg.First", AppRegistryManager.loadApps(context).single().activityName)
+        assertEquals(listOf(0), flags)
+        flags.clear()
+        choices = listOf(first, preferred)
+        registryCache().invalidate(pkg)
+        assertEquals("$pkg.Preferred", AppRegistryManager.loadApps(context).single().activityName)
+        assertEquals(listOf(0, PackageManager.MATCH_DEFAULT_ONLY), flags)
+    }
+
+    @Test fun cancellingColdDiscoveryStopsBeforeTheOemCatalog() = runTest {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        var queries = 0
+        val request = async {
+            val job = currentCoroutineContext()[Job]!!
+            val pm = mockk<PackageManager>()
+            every { pm.queryIntentActivities(any(), any<Int>()) } answers {
+                queries++
+                job.cancel()
+                emptyList()
+            }
+            every { pm.getActivityInfo(any(), 0) } answers {
+                queries++
+                throw PackageManager.NameNotFoundException()
+            }
+            every { pm.getLaunchIntentForPackage(any()) } returns null
+            AppRegistryManager.loadApps(object : ContextWrapper(app) {
+                override fun getApplicationContext(): Context = this
+                override fun getPackageManager() = pm
+            })
+        }
+        request.join()
+        assertTrue(request.isCancelled)
+        assertEquals(1, queries)
+        assertNull(AppRegistryManager.getCachedApps())
     }
 
     @Test
@@ -239,6 +337,7 @@ class AppRegistryManagerTest {
         rescanJob()?.cancel()
         setField(AppRegistryManager, "rescanJob", null)
         setField(AppRegistryManager, "receiverRegistered", false)
+        setField(AppRegistryManager, "registrationGap", false)
         val registry = registryCache()
         (getField(registry, "mutableState") as MutableStateFlow<List<AppInfo>?>).value = null
         setField(registry, "revision", 0L)

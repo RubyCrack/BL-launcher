@@ -33,6 +33,7 @@ internal object AppSelectionDialog {
         binding.dialogHeader.txtTitle.text = title
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
         binding.rvAppList.adapter = AppSelectionAdapter(options) { label, packageName ->
+            if (!dialog.isShowing || activity.isFinishing || activity.isDestroyed) return@AppSelectionAdapter
             dialog.dismiss()
             onSelect(label, packageName)
         }

@@ -18,6 +18,30 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppSelectionDialogLifecycleTest {
+    @Test fun rapidTapsCommitOnlyOneChoiceBeforeDismissCallbackRuns() {
+        ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
+            val selections = mutableListOf<String>()
+            lateinit var list: RecyclerView
+            scenario.onActivity { activity ->
+                val dialog = requireNotNull(AppSelectionDialog.show(
+                    activity = activity,
+                    title = "Apps",
+                    options = listOf("Maps" to "test.maps", "Music" to "test.music"),
+                    onSelect = { _, pkg -> selections += pkg }
+                ))
+                list = requireNotNull(dialog.findViewById(R.id.rvAppList))
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val first = requireNotNull(list.findViewHolderForAdapterPosition(0)).itemView
+                val second = requireNotNull(list.findViewHolderForAdapterPosition(1)).itemView
+                first.performClick()
+                second.performClick()
+                assertEquals(listOf("test.maps"), selections)
+            }
+        }
+    }
+
     @Test fun dismissDetachesAdapterAndCancelsItsPendingWork() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->

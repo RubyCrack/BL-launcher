@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.os.Looper
 import android.widget.FrameLayout
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.models.AppInfo
 import io.mockk.every
@@ -19,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertNotNull
@@ -69,6 +71,29 @@ class AdapterExceptionResilienceTest {
             assertNotNull(holder.icon.drawable)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun appSelectionIconsLoadEvenWhenTelemetryIsBusy() {
+        val context = RuntimeEnvironment.getApplication().apply { setTheme(R.style.Theme_LauncherRuby) }
+        val pkg = "com.example.selector"
+        val icons = StandardTestDispatcher()
+        val telemetry = StandardTestDispatcher()
+        val adapter = AppSelectionAdapter(listOf("Selector" to pkg)) { _, _ -> }
+        mockkObject(DispatcherProvider, AppIconCache)
+        try {
+            every { DispatcherProvider.telemetry } returns telemetry
+            every { DispatcherProvider.iconLoader } returns icons
+            every { AppIconCache.load(any(), pkg) } returns null
+            val holder = adapter.onCreateViewHolder(FrameLayout(context), 0)
+            adapter.onBindViewHolder(holder, 0)
+            icons.scheduler.runCurrent()
+            verify(exactly = 1) { AppIconCache.load(any(), pkg) }
+        } finally {
+            adapter.onDetachedFromRecyclerView(androidx.recyclerview.widget.RecyclerView(context))
+            telemetry.scheduler.runCurrent()
+            unmockkObject(DispatcherProvider)
         }
     }
 

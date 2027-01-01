@@ -44,8 +44,8 @@ object AppIconCache {
     private val lock = Any()
     private val missingKeys = HashSet<String>()
     private class DecodeResult(val drawable: Drawable?, val aliasPackage: String? = null)
-    private class PendingLoad(decode: () -> DecodeResult) {
-        val task = FutureTask(decode)
+    private class PendingLoad(decode: (PendingLoad) -> DecodeResult) {
+        val task = FutureTask { decode(this) }
         var invalidated = false
         var cacheable = true
         var callers = 0
@@ -100,7 +100,7 @@ object AppIconCache {
         if (usePackageAlias) {
             return load(appContext, component.packageName)
         }
-        return loadCachedOutcome(key) {
+        return loadCachedOutcome(key) { activityLoad ->
             val pm = appContext.packageManager
             val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
             var canAliasToPackage = false
@@ -124,10 +124,12 @@ object AppIconCache {
                 null
             }
             if (activityIcon != null) {
-                DecodeResult(activityIcon)
+                DecodeResult(downscaleIfOversized(appContext, activityIcon))
             } else {
                 val pkgDrawable = if (canAliasToPackage) {
-                    load(appContext, component.packageName)
+                    loadCachedOutcome(component.packageName, activityLoad) {
+                        DecodeResult(decodeIcon(appContext, component.packageName))
+                    }
                 } else {
                     decodeIcon(appContext, component.packageName)
                 }
@@ -158,10 +160,16 @@ object AppIconCache {
     internal fun loadCached(key: String, decode: () -> Drawable?): Drawable? =
         loadCachedOutcome(key) { DecodeResult(decode()) }
 
-    private fun loadCachedOutcome(key: String, decode: () -> DecodeResult): Drawable? {
+    private fun loadCachedOutcome(
+        key: String,
+        parent: PendingLoad? = null,
+        decode: (PendingLoad) -> DecodeResult
+    ): Drawable? {
         var cachedHit: Drawable? = null
         var knownMissing = false
         val pending = synchronized(lock) {
+            // A trim or package replacement can happen while getActivityInfo is in flight.
+            if (parent?.invalidated == true) return null
             val cached = cache[key]
             when {
                 cached != null -> {
@@ -172,7 +180,9 @@ object AppIconCache {
                     knownMissing = true
                     null
                 }
-                else -> pendingLoads.getOrPut(key) { PendingLoad(decode) }.also { it.callers++ }
+                else -> pendingLoads.getOrPut(key) {
+                    PendingLoad(decode).also { it.cacheable = parent?.cacheable != false }
+                }.also { it.callers++ }
             }
         }
         if (knownMissing) return null
