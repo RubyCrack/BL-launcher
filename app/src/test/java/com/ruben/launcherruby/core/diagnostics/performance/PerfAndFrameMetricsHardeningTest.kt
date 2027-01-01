@@ -2,6 +2,8 @@ package com.ruben.launcherruby.core.diagnostics.performance
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
+import android.view.WindowManager
 import android.os.Looper
 import android.view.FrameMetrics
 import android.view.View
@@ -15,6 +17,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
@@ -35,6 +38,34 @@ import java.util.concurrent.atomic.AtomicBoolean
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class PerfAndFrameMetricsHardeningTest {
+
+    @Test
+    fun fpsStartPreservesPublishedHomeSectionAndUsesDisplayBudgetInExport() {
+        val app = RuntimeEnvironment.getApplication()
+        val context = mockk<Context>()
+        val wm = mockk<WindowManager>(relaxed = true)
+        every { context.getSystemService(Context.WINDOW_SERVICE) } returns wm
+        @Suppress("DEPRECATION")
+        every { wm.defaultDisplay.refreshRate } returns 30f
+        FrameMetricsLogger.setSection("classic")
+        FrameMetricsLogger.start(context)
+        val id = FrameMetricsLogger.activeRecordingId
+        try {
+            val frames = FrameMetricsLogger.activeFrames!!
+            frames.record("Home", FrameMetricsLogger.section, 1, 25_000_000, 0, -1, 1_000_000)
+            val section = frames.snapshot().sections.single()
+            assertEquals("Home:classic", section.section)
+            assertEquals(0L, section.jankFrames)
+        } finally {
+            val finished = CountDownLatch(1)
+            FrameMetricsLogger.stop(app) { finished.countDown() }
+            awaitExport(finished)
+            FrameMetricsLogger.setSection("dashboard")
+        }
+        val report = File(app.filesDir, "frame_logs/frames_$id.txt").readText()
+        assertTrue(report.contains("budget=33.33ms"))
+        assertTrue(report.lineSequence().single { it.startsWith("Home:classic") }.endsWith("n/a"))
+    }
 
     @Test
     fun inactivePerfProbeStopReportsFalse() {
@@ -76,10 +107,21 @@ class PerfAndFrameMetricsHardeningTest {
         assertEquals("Idle attachFrames must not register a listener when diagnostics are off", 0, listeners.size)
         val app = RuntimeEnvironment.getApplication()
         FrameMetricsLogger.start(app)
+        val session = PerfProbe.startSettingsResourceMonitoring(60f)
         try {
             PerfProbe.attachFrames(activity, "Home")
             assertEquals("Repeated attachFrames on same Window must not stack listeners", 1, listeners.size)
+            val metrics = mockk<FrameMetrics>(relaxed = true)
+            every { metrics.getMetric(FrameMetrics.TOTAL_DURATION) } returns 20_000_000L
+            every { metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) } returns 2_000_000L
+            every { metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) } returns 1_000_000L
+            listeners.single().onFrameMetricsAvailable(window, metrics, 0)
+            verify(exactly = 1) { metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) }
+            verify(exactly = 1) { metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) }
+            assertEquals(3.0, PerfProbe.settingsResourceFrameStats()!!.avgGpuMs, 0.0)
+            assertEquals(3.0, FrameMetricsLogger.activeFrames!!.snapshot().total!!.avgGpuMs, 0.0)
         } finally {
+            PerfProbe.stopSettingsResourceMonitoring(session)
             val finished = CountDownLatch(1)
             FrameMetricsLogger.stop(app) { finished.countDown() }
             lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)

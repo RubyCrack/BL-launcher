@@ -53,6 +53,7 @@ object FrameMetricsLogger {
     @Volatile private var currentSection = SECTION_DASHBOARD
     @Volatile private var sessionId: String? = null
     private var sessionStartMs = 0L
+    private var refreshRateHz = 60f
 
     @Volatile private var lastSessionId: String? = null
     @Volatile private var lastExportStatus: String? = null
@@ -74,11 +75,13 @@ object FrameMetricsLogger {
     fun start(context: Context) {
         val started = synchronized(sessionLock) {
             if (!ENABLED || active || isExporting) return@synchronized false
-            activeFrames = PerformanceFrameDiagnostics(16_666_667L, SystemClock.elapsedRealtimeNanos())
+            refreshRateHz = PerfProbe.readDisplayRefreshRate(context)
+            activeFrames = PerformanceFrameDiagnostics(
+                PerformanceReportPolicy.frameBudgetNanos(refreshRateHz), SystemClock.elapsedRealtimeNanos()
+            )
             sessionId = "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}"
             lastSessionId = sessionId
             lastExportStatus = null
-            currentSection = SECTION_DASHBOARD
             sessionStartMs = SystemClock.elapsedRealtime()
             active = true
             true
@@ -102,13 +105,13 @@ object FrameMetricsLogger {
             active = false
             activeFrames = null
             val sections = frames.finish().sections
-            Triple(sessionId, SystemClock.elapsedRealtime() - sessionStartMs, sections)
+            Report(sessionId, SystemClock.elapsedRealtime() - sessionStartMs, sections, refreshRateHz)
         }
         if (snapshot == null) {
             onResult?.let { cb -> Handler(Looper.getMainLooper()).post { cb(false) } }
             return
         }
-        val (id, durationMs, sections) = snapshot
+        val id = snapshot.id
         PerfProbe.syncFrameListeners()
         com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         val app = context.applicationContext
@@ -117,7 +120,7 @@ object FrameMetricsLogger {
                 var saved = false
                 var status = "Error al guardar el registro FPS"
                 try {
-                    val reportResult = runCatching { buildReport(id, durationMs, sections) }
+                    val reportResult = runCatching { buildReport(snapshot) }
                     val exportResult = reportResult.fold(
                         onSuccess = { report -> runCatching { writeAndExport(app, id, report) }
                             .getOrElse { failedExportResult("Error: ${it.javaClass.simpleName}") } },
@@ -171,10 +174,16 @@ object FrameMetricsLogger {
         }
     }
 
-    private fun buildReport(id: String?, durationMs: Long, sections: List<SectionStats>): String = buildString {
+    private data class Report(
+        val id: String?, val durationMs: Long, val sections: List<SectionStats>, val refreshRateHz: Float
+    )
+
+    private fun buildReport(report: Report): String = buildString {
+        val (id, durationMs, sections, hz) = report
+        val budgetMs = PerformanceReportPolicy.frameBudgetNanos(hz) / 1_000_000.0
         appendLine("BlackBird FrameMetricsLogger — ${LocalDateTime.now().format(HUMAN_DATE)}")
         appendLine("session=${id ?: "?"}  duration=${durationMs / 1000}s")
-        appendLine("budget=16.67ms (60fps)  jank = frame > budget")
+        appendLine(String.format(java.util.Locale.US, "budget=%.2fms (%.2fHz)  jank = frame > budget", budgetMs, hz))
         appendLine("excluyente con CAN log (su I/O de disco contaminaría la medición)")
         appendLine("gpu = aprox COMMAND_ISSUE+SWAP_BUFFERS (GPU_DURATION es API 31; este equipo es API ${Build.VERSION.SDK_INT})")
         appendLine("(diagnóstico temporal; quitar antes de la release)")
@@ -192,13 +201,14 @@ object FrameMetricsLogger {
                 "apartado", "frames", "jank%", "p50ms", "p90ms", "p99ms", "worst", "layout", "draw", "gpu~"
             )
         )
+        fun stage(value: Double) = if (value.isFinite()) String.format(java.util.Locale.US, "%.1f", value) else "n/a"
         for (s in sections) {
             appendLine(
                 String.format(
                     java.util.Locale.US,
-                    "%-${col}s %7d %6.1f%% %8.1f %8.1f %8.1f %8.1f   %6.1f %6.1f %6.1f",
+                    "%-${col}s %7d %6.1f%% %8.1f %8.1f %8.1f %8.1f   %6s %6s %6s",
                     s.section, s.frameCount, s.jankPercent, s.p50Ms, s.p90Ms, s.p99Ms, s.worstMs,
-                    s.avgLayoutMeasureMs, s.avgDrawMs, s.avgGpuMs
+                    stage(s.avgLayoutMeasureMs), stage(s.avgDrawMs), stage(s.avgGpuMs)
                 )
             )
         }
@@ -208,5 +218,8 @@ object FrameMetricsLogger {
         val totalDropped = sections.sumOf { it.droppedFrames }
         appendLine("=== TOTAL ===")
         appendLine("frames=$totalFrames  jank=$totalJank  framesPerdidos=$totalDropped")
+        if (sections.any { it.worstMs >= FrameStatsAccumulator.HISTOGRAM_LIMIT_MS }) {
+            appendLine(FrameStatsAccumulator.HISTOGRAM_NOTE)
+        }
     }
 }

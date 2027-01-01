@@ -99,6 +99,26 @@ class FrameStatsAccumulatorTest {
     }
 
     @Test
+    fun percentilesStayWithinMeasuredRangeEvenForSlowSingleFrames() {
+        val a = acc()
+        for (duration in listOf(0L, 10L, 400L)) {
+            a.record("map", duration * ms)
+            val stats = a.sectionStats("map")!!
+            assertEquals(stats.worstMs, stats.p50Ms, 0.0)
+            assertEquals(stats.worstMs, stats.p99Ms, 0.0)
+            a.reset()
+        }
+    }
+
+    @Test
+    fun rankAtLastFrameUsesExactWorstEvenWhenItOverflowsTheHistogram() {
+        val a = acc()
+        repeat(30) { a.record("map", 10 * ms) }
+        a.record("map", 700 * ms)
+        assertEquals(700.0, a.sectionStats("map")!!.p99Ms, 0.0)
+    }
+
+    @Test
     fun stageAveragesPerSection() {
         val a = acc()
         // 2 frames; layout 2+4 ms, draw 5+5 ms, gpu(approx) 1+3 ms.

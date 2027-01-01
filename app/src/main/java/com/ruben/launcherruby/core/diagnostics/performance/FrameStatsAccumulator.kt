@@ -19,11 +19,29 @@ package com.ruben.launcherruby.core.diagnostics.performance
 class FrameStatsAccumulator(
     private val frameBudgetNanos: Long = 16_666_667L, // 1/60 s
     histogramBucketUs: Long = 250L,                   // 0,25 ms por cubo
-    maxTrackedMs: Long = 250L                          // los valores peores caen al cubo de desbordamiento
+    maxTrackedMs: Long = HISTOGRAM_LIMIT_MS
 ) {
 
     private val bucketNanos = histogramBucketUs * 1_000L
     private val bucketCount = ((maxTrackedMs * 1_000_000L) / bucketNanos).toInt() + 1 // +1 = overflow
+
+    private class Stage {
+        private var sumNanos = 0L
+        private var samples = 0L
+
+        fun record(nanos: Long) {
+            if (nanos < 0L) return
+            sumNanos += nanos
+            samples++
+        }
+
+        fun merge(other: Stage) {
+            sumNanos += other.sumNanos
+            samples += other.samples
+        }
+
+        fun averageMs() = if (samples == 0L) Double.NaN else sumNanos / 1_000_000.0 / samples
+    }
 
     private class Section(bucketCount: Int) {
         val histogram = LongArray(bucketCount)
@@ -31,9 +49,11 @@ class FrameStatsAccumulator(
         var jankFrames = 0L
         var droppedFrames = 0L
         var worstNanos = 0L
-        var layoutMeasureSumNanos = 0L
-        var drawSumNanos = 0L
-        var gpuSumNanos = 0L
+        var bestNanos = Long.MAX_VALUE
+        var overflowMinNanos = Long.MAX_VALUE
+        val layout = Stage()
+        val draw = Stage()
+        val gpu = Stage()
     }
 
     private val lock = Any()
@@ -41,7 +61,7 @@ class FrameStatsAccumulator(
 
     /**
      * Registra un frame en [section]. [frameDurationNanos] es TOTAL_DURATION (base de jank y
-     * percentiles). Las etapas son opcionales (0 = no medidas) y sólo alimentan promedios; "gpu"
+     * percentiles). Cada etapa excluye los valores negativos de FrameMetrics y admite ceros; "gpu"
      * es aproximado (COMMAND_ISSUE + SWAP_BUFFERS) porque GPU_DURATION no existe en API 28.
      */
     fun record(
@@ -58,11 +78,15 @@ class FrameStatsAccumulator(
             if (frameDurationNanos > frameBudgetNanos) s.jankFrames++
             s.droppedFrames += ((frameDurationNanos - 1) / frameBudgetNanos).coerceAtLeast(0L)
             if (frameDurationNanos > s.worstNanos) s.worstNanos = frameDurationNanos
+            if (frameDurationNanos < s.bestNanos) s.bestNanos = frameDurationNanos
             val bucket = (frameDurationNanos / bucketNanos).coerceIn(0L, (bucketCount - 1).toLong()).toInt()
             s.histogram[bucket]++
-            s.layoutMeasureSumNanos += layoutMeasureNanos.coerceAtLeast(0L)
-            s.drawSumNanos += drawNanos.coerceAtLeast(0L)
-            s.gpuSumNanos += gpuNanos.coerceAtLeast(0L)
+            if (bucket == s.histogram.lastIndex) {
+                s.overflowMinNanos = minOf(s.overflowMinNanos, frameDurationNanos)
+            }
+            s.layout.record(layoutMeasureNanos)
+            s.draw.record(drawNanos)
+            s.gpu.record(gpuNanos)
         }
     }
 
@@ -84,9 +108,11 @@ class FrameStatsAccumulator(
             total.jankFrames += section.jankFrames
             total.droppedFrames += section.droppedFrames
             total.worstNanos = maxOf(total.worstNanos, section.worstNanos)
-            total.layoutMeasureSumNanos += section.layoutMeasureSumNanos
-            total.drawSumNanos += section.drawSumNanos
-            total.gpuSumNanos += section.gpuSumNanos
+            total.bestNanos = minOf(total.bestNanos, section.bestNanos)
+            total.overflowMinNanos = minOf(total.overflowMinNanos, section.overflowMinNanos)
+            total.layout.merge(section.layout)
+            total.draw.merge(section.draw)
+            total.gpu.merge(section.gpu)
             for (bucket in total.histogram.indices) total.histogram[bucket] += section.histogram[bucket]
         }
         statsOf(name, total)
@@ -96,7 +122,6 @@ class FrameStatsAccumulator(
 
     private fun statsOf(name: String, s: Section): SectionStats {
         val n = s.frameCount
-        val avg = { sum: Long -> if (n == 0L) 0.0 else sum / n / 1_000_000.0 }
         return SectionStats(
             section = name,
             frameCount = n,
@@ -107,25 +132,35 @@ class FrameStatsAccumulator(
             p90Ms = percentileMs(s, 90),
             p99Ms = percentileMs(s, 99),
             worstMs = s.worstNanos / 1_000_000.0,
-            avgLayoutMeasureMs = avg(s.layoutMeasureSumNanos),
-            avgDrawMs = avg(s.drawSumNanos),
-            avgGpuMs = avg(s.gpuSumNanos)
+            avgLayoutMeasureMs = s.layout.averageMs(),
+            avgDrawMs = s.draw.averageMs(),
+            avgGpuMs = s.gpu.averageMs()
         )
     }
 
-    /** Percentil por nearest-rank: cubo cuyo acumulado alcanza el rango objetivo; valor = punto medio. */
+    /** Extremos exactos, punto medio en cubos cerrados y cota inferior en el de desbordamiento. */
     private fun percentileMs(s: Section, percentile: Int): Double {
         val n = s.frameCount
         if (n == 0L) return 0.0
-        val targetRank = Math.ceil(percentile / 100.0 * n).toLong().coerceIn(1L, n)
+        val targetRank = (percentile * n + 99L) / 100L
+        if (targetRank == n) return s.worstNanos / 1_000_000.0
+        if (targetRank == 1L) return s.bestNanos / 1_000_000.0
         var cumulative = 0L
         for (bucket in s.histogram.indices) {
             cumulative += s.histogram[bucket]
             if (cumulative >= targetRank) {
-                return ((bucket + 0.5) * bucketNanos) / 1_000_000.0
+                if (bucket == s.histogram.lastIndex) return s.overflowMinNanos / 1_000_000.0
+                val midpoint = bucket * bucketNanos + bucketNanos / 2L
+                return midpoint.coerceIn(s.bestNanos, s.worstNanos) / 1_000_000.0
             }
         }
         return s.worstNanos / 1_000_000.0
+    }
+
+    internal companion object {
+        const val HISTOGRAM_LIMIT_MS = 250L
+        const val HISTOGRAM_NOTE = "PERCENTILES overflowFromMs=$HISTOGRAM_LIMIT_MS " +
+            "overflow=lower_bound_except_exact_extremes"
     }
 }
 

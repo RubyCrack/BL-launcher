@@ -14,6 +14,18 @@ import org.junit.Test
 class StartupFrameCaptureStateTest {
 
     @Test
+    fun unavailableDurationDoesNotBecomeFirstFrameOrFinishStartupCapture() {
+        val state = StartupFrameCaptureState()
+        state.requestStop()
+        assertNull(state.recordFrame(isHomeFrame = true) { -1L })
+        assertTrue(state.snapshot().active)
+        assertEquals(0L, state.snapshot().summary.total)
+        assertEquals(12_000_000L, state.recordFrame(isHomeFrame = true) { 12_000_000L })
+        assertFalse(state.snapshot().active)
+        assertEquals(1L, state.snapshot().summary.total)
+    }
+
+    @Test
     fun `frame already recording completes before stop request and capture remains active`() {
         val state = StartupFrameCaptureState()
         val frameEntered = CountDownLatch(1)

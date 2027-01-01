@@ -35,6 +35,7 @@ internal class StartupFrameCaptureState(initiallyActive: Boolean = true) {
             if (!active) return@synchronized null
 
             val nanos = frameNanos()
+            if (nanos < 0L) return@synchronized null
             total++
             if (nanos > FRAME_16_NANOS) over16++
             if (nanos > FRAME_33_NANOS) over33++

@@ -6,24 +6,25 @@ internal class SettingsFrameLoadMonitor {
     private var currentSession = 0L
 
     @Volatile
-    var isActive: Boolean = false
+    var activeSession: Long = 0L
         private set
+    val isActive: Boolean get() = activeSession != 0L
 
     fun start(frameBudgetNanos: Long): Long = synchronized(lock) {
         currentSession++
         accumulator = FrameStatsAccumulator(frameBudgetNanos)
-        isActive = true
+        activeSession = currentSession
         currentSession
     }
 
     fun stop(session: Long) = synchronized(lock) {
-        if (session == currentSession) isActive = false
+        if (session == currentSession) activeSession = 0L
     }
 
-    fun record(frameDurationNanos: Long, gpuApproxNanos: Long) {
-        if (!isActive) return
+    fun record(frameDurationNanos: Long, gpuApproxNanos: Long, session: Long = activeSession) {
+        if (session == 0L) return
         synchronized(lock) {
-            if (isActive) {
+            if (session == activeSession) {
                 accumulator.record(
                     section = SECTION,
                     frameDurationNanos = frameDurationNanos,

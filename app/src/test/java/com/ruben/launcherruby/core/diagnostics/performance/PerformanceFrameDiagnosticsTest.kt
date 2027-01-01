@@ -2,9 +2,48 @@ package com.ruben.launcherruby.core.diagnostics.performance
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PerformanceFrameDiagnosticsTest {
+    @Test fun slowTailReportsHistogramLimitInsteadOfAnUnqualifiedMidpoint() {
+        val capture = PerformanceFrameDiagnostics(16_666_667L)
+        repeat(100) { index ->
+            val duration = when (index) {
+                98 -> 420_000_000L
+                99 -> 700_000_000L
+                else -> 10_000_000L
+            }
+            capture.record("Home", "classic", 0, duration, 0, 0, 0)
+        }
+        val snapshot = capture.finish()
+        val report = PerformanceFrameReport.lines(snapshot, snapshot.counts, 100, 16_666_667L, true)
+        assertEquals(420.0, snapshot.total!!.p99Ms, 0.0)
+        assertTrue(report.any { it.contains("overflowFromMs=250") && it.contains("lower_bound") })
+    }
+
+    @Test fun stageAveragesUseOnlyValidSamplesAcrossSectionsAndIncludeMeasuredZeros() {
+        val capture = PerformanceFrameDiagnostics(16_666_667L)
+        capture.record("Home", "classic", 1, 20_000_000, 0, -1, 8_000_000, -1, 2_000_000)
+        capture.record("Settings", "settings", 2, 20_000_000, 0, 3_000_000, 1_000_000, 4_000_000, -1)
+        capture.record("Settings", "settings", 3, 20_000_000, 0, 0, 0, 0, -1)
+        val snapshot = capture.finish()
+        val total = snapshot.total!!
+        assertEquals(3L, total.frameCount)
+        assertEquals(2.0, total.avgLayoutMeasureMs, 0.0)
+        assertEquals(2.0, total.avgDrawMs, 0.0)
+        assertEquals(2.0, total.avgGpuMs, 0.0)
+        assertTrue(snapshot.sections.single { it.section == "Home:classic" }.avgGpuMs.isNaN())
+    }
+
+    @Test fun missingStagesAreNotReportedAsZeroOrPartialDurations() {
+        val capture = PerformanceFrameDiagnostics(16_666_667L)
+        capture.record("Home", "classic", 1, 20_000_000, 0, 3_000_000, -1, -1, -1)
+        val snapshot = capture.finish()
+        val report = PerformanceFrameReport.lines(snapshot, snapshot.counts, 100, 16_666_667L, true)
+        assertTrue(report.contains("WINDOW_STAGES avgLayout=n/a avgDraw=n/a avgGpuApprox=n/a"))
+    }
+
     @Test fun delayedOldSessionCannotMutateNewSessionTotalsOrSections() {
         val old = PerformanceFrameDiagnostics(16_666_667L)
         old.record("Home", "classic", 10, 20_000_000L, 0, 0, 0)

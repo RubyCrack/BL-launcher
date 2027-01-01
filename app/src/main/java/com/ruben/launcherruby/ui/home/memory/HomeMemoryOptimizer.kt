@@ -93,7 +93,8 @@ internal class HomeMemoryOptimizer(
             return stopped(HomeMemoryOptimizationStatus.LOCAL_ONLY).also { lastResult = it }
         }
         val memoryBefore = readAvailableMemory()
-        val context = when (val prep = prepareDiscovery(inactivityOptionId)) {
+        val threshold = HomeMemoryInactivityPolicy.durationMs(inactivityOptionId)
+        val context = when (val prep = sampleRuntimeSnapshot(threshold, protectedPackages)) {
             is DiscoveryState.Failed -> {
                 val res = stopped(prep.status, prep.mode, memoryBefore)
                 currentCoroutineContext().ensureActive()
@@ -103,7 +104,7 @@ internal class HomeMemoryOptimizer(
             is DiscoveryState.Ready -> prep.context
         }
 
-        val evaluation = HomeMemoryOptimizationPolicy.evaluate(context.copy(protectedPackages = protectedPackages()))
+        val evaluation = HomeMemoryOptimizationPolicy.evaluate(context)
         val exclusionCounts = evaluation.exclusions.values.groupingBy { it }.eachCount()
         logEvaluationDecision(context, evaluation, exclusionCounts)
 
@@ -115,7 +116,7 @@ internal class HomeMemoryOptimizer(
         if (cleanup.accepted > 0) backend.awaitReclaim()
 
         val memoryAfter = readAvailableMemory()
-        val reclaimedBytes = computeReclaimedBytes(memoryBefore, memoryAfter)
+        val reclaimedBytes = if (cleanup.accepted > 0) computeReclaimedBytes(memoryBefore, memoryAfter) else 0L
 
         val result = buildOptimizationResult(
             cleanup = cleanup,
@@ -134,21 +135,13 @@ internal class HomeMemoryOptimizer(
     suspend fun optimize(protectedPackages: Set<String>): HomeMemoryOptimizationResult =
         optimize({ protectedPackages }, HomeMemoryInactivityPolicy.DEFAULT_ID)
 
-    private suspend fun prepareDiscovery(inactivityOptionId: String): DiscoveryState =
-        sampleRuntimeSnapshot(
-            threshold = HomeMemoryInactivityPolicy.durationMs(inactivityOptionId),
-            checkNotificationAccessBeforeUsage = true,
-            resolveApplications = ::loadApplications
-        )
-
     private suspend fun loadApplications(
         mode: MemoryDiscoveryMode,
         processes: List<ProcessSnapshot>
     ): Map<String, ApplicationSnapshot>? = when (mode) {
-        MemoryDiscoveryMode.STRICT_PROCESS -> processes
-            .flatMapTo(linkedSetOf()) { it.packageNames }
+        MemoryDiscoveryMode.STRICT_PROCESS -> processes.distinctPackageNames()
             .mapNotNull { packageName ->
-                memoryOperation { backend.application(packageName.trim()) }.getOrNull()
+                memoryOperation { backend.application(packageName) }.getOrNull()
             }
             .associateBy(ApplicationSnapshot::packageName)
         MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> memoryOperation {
@@ -181,28 +174,21 @@ internal class HomeMemoryOptimizer(
         var accepted = 0
         var failed = 0
         var status = HomeMemoryOptimizationStatus.COMPLETED
+        var previous = context
 
         for (packageName in candidates) {
             currentCoroutineContext().ensureActive()
-            val revalidatedContext = when (
-                val snapshot = sampleRuntimeSnapshot(
-                    threshold = context.inactivityThresholdMs,
-                    checkNotificationAccessBeforeUsage = false,
-                    initialMode = context.mode,
-                    resolveApplications = { _, _ -> context.applications }
-                )
-            ) {
+            val revalidatedContext = when (val snapshot = sampleRuntimeSnapshot(
+                context.inactivityThresholdMs, protectedPackages, previous
+            )) {
                 is DiscoveryState.Failed -> {
                     status = snapshot.status
                     break
                 }
                 is DiscoveryState.Ready -> snapshot.context
             }
-            val reason = HomeMemoryOptimizationPolicy.exclusionReason(
-                packageName,
-                revalidatedContext.copy(protectedPackages = protectedPackages())
-            )
-            if (reason != null) continue
+            previous = revalidatedContext
+            if (HomeMemoryOptimizationPolicy.exclusionReason(packageName, revalidatedContext) != null) continue
 
             val ageMs = revalidatedContext.lastUsedByPackage[packageName]?.let { revalidatedContext.nowEpochMs - it }
             backend.logDecision("request=$packageName age=${ageBucket(ageMs, revalidatedContext.inactivityThresholdMs)} mode=${revalidatedContext.mode}")
@@ -223,20 +209,23 @@ internal class HomeMemoryOptimizer(
 
     private suspend fun sampleRuntimeSnapshot(
         threshold: Long,
-        checkNotificationAccessBeforeUsage: Boolean,
-        initialMode: MemoryDiscoveryMode? = null,
-        resolveApplications: suspend (MemoryDiscoveryMode, List<ProcessSnapshot>) -> Map<String, ApplicationSnapshot>?
+        protectedPackages: () -> Set<String>,
+        previous: MemoryEvaluationContext? = null
     ): DiscoveryState {
         if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
         }
-        val processes = memoryOperation(backend::runningProcesses).getOrElse {
-            return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED)
-        }
-        val mode = if (initialMode == MemoryDiscoveryMode.STRICT_PROCESS || hasForeignProcess(processes)) {
-            MemoryDiscoveryMode.STRICT_PROCESS
-        } else {
-            MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+        // Discovery needs processes to choose the app inventory. Revalidation reads them after slow lookups.
+        var processes = emptyList<ProcessSnapshot>()
+        var mode = previous?.mode ?: MemoryDiscoveryMode.LIMITED_COMPATIBILITY
+        suspend fun refreshProcesses(): DiscoveryState.Failed? {
+            processes = memoryOperation(backend::runningProcesses).getOrElse {
+                return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, previous?.mode)
+            }
+            if (mode != MemoryDiscoveryMode.STRICT_PROCESS && hasForeignProcess(processes)) {
+                mode = MemoryDiscoveryMode.STRICT_PROCESS
+            }
+            return null
         }
         var notificationAccess = false
         suspend fun checkNotificationAccess(): DiscoveryState.Failed? {
@@ -249,7 +238,8 @@ internal class HomeMemoryOptimizer(
                 null
             }
         }
-        if (checkNotificationAccessBeforeUsage) {
+        if (previous == null) {
+            refreshProcesses()?.let { return it }
             checkNotificationAccess()?.let { return it }
         }
 
@@ -257,7 +247,7 @@ internal class HomeMemoryOptimizer(
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
         if (ClockSanity.isImplausible(now)) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-        val applications = resolveApplications(mode, processes)
+        val applications = previous?.applications ?: loadApplications(mode, processes)
             ?: return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         val lastUsed = memoryOperation {
             backend.lastUsedByPackage(now - threshold, now)
@@ -265,7 +255,9 @@ internal class HomeMemoryOptimizer(
         usageSafetyFailure()?.let { return DiscoveryState.Failed(it, mode) }
         if (lastUsed.isNullOrEmpty()) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
 
-        if (!checkNotificationAccessBeforeUsage) {
+        val protected = protectedPackages()
+        if (previous != null) {
+            refreshProcesses()?.let { return it }
             checkNotificationAccess()?.let { return it }
         }
         val notifying = if (notificationAccess) {
@@ -281,6 +273,7 @@ internal class HomeMemoryOptimizer(
             processes = processes,
             applications = applications,
             lastUsedByPackage = lastUsed,
+            protectedPackages = protected,
             activeNotificationPackages = notifying,
             cachedImportanceThreshold = backend.cachedImportanceThreshold,
             nowEpochMs = now,

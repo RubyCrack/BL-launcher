@@ -1,10 +1,11 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
 internal object PerformanceReportPolicy {
-    fun frameBudgetNanos(refreshRateHz: Float): Long {
-        val effectiveHz = refreshRateHz.takeIf { it in 20f..240f } ?: DEFAULT_REFRESH_RATE_HZ
-        return Math.round(1_000_000_000.0 / effectiveHz)
-    }
+    fun effectiveRefreshRate(refreshRateHz: Float?): Float =
+        refreshRateHz?.takeIf { it in 20f..240f } ?: DEFAULT_REFRESH_RATE_HZ
+
+    fun frameBudgetNanos(refreshRateHz: Float): Long =
+        Math.round(1_000_000_000.0 / effectiveRefreshRate(refreshRateHz))
 
     fun isTooShort(durationMs: Long): Boolean = durationMs < MIN_USEFUL_SESSION_MS
 

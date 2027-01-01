@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
+internal fun gpuApproxNanos(command: Long, swap: Long): Long =
+    if (command < 0L || swap < 0L) -1L else command + swap
+
 /** Session-local, bounded aggregates; no disk access or per-frame history. */
 internal class PerformanceFrameDiagnostics(
     frameBudgetNanos: Long,
@@ -102,7 +105,7 @@ internal class PerformanceFrameDiagnostics(
         }
         accumulator.record(
             key, durationNanos, layoutMeasureNanos, drawNanos,
-            commandIssueNanos.coerceAtLeast(0L) + swapBuffersNanos.coerceAtLeast(0L)
+            gpuApproxNanos(commandIssueNanos, swapBuffersNanos)
         )
         if (durationNanos > worstDurationNanos) {
             worstActivity = activity

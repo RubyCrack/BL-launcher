@@ -14,6 +14,7 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,6 +62,7 @@ class PerfProbeSettingsMonitorContractTest {
             assertNull(PerfProbe.settingsResourceFrameStats())
 
             PerfProbe.stopSettingsResourceMonitoring(first)
+            every { metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) } returns -1L
             listener.onFrameMetricsAvailable(window, metrics, 0)
             assertEquals(
                 "Stale session token must not stop window listener delivery for newer session",
@@ -68,6 +70,15 @@ class PerfProbeSettingsMonitorContractTest {
                 PerfProbe.settingsResourceFrameStats()?.frameCount
             )
 
+            assertTrue(PerfProbe.settingsResourceFrameStats()!!.avgGpuMs.isNaN())
+            every { metrics.getMetric(FrameMetrics.TOTAL_DURATION) } answers {
+                second = PerfProbe.startSettingsResourceMonitoring(60f)
+                20_000_000L
+            }
+            listener.onFrameMetricsAvailable(window, metrics, 0)
+            assertNull("Callback that started before the session switch", PerfProbe.settingsResourceFrameStats())
+            every { metrics.getMetric(FrameMetrics.TOTAL_DURATION) } returns 20_000_000L
+            listener.onFrameMetricsAvailable(window, metrics, 0)
             PerfProbe.stopSettingsResourceMonitoring(second)
             listener.onFrameMetricsAvailable(window, metrics, 0)
             assertEquals(1L, PerfProbe.settingsResourceFrameStats()?.frameCount)

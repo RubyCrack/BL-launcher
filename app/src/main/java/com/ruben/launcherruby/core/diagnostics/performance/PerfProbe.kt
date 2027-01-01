@@ -333,6 +333,7 @@ object PerfProbe {
         // Capture ownership before reading metrics; finished sessions reject late callbacks.
         val diagnostics = samplingSession?.frames
         val fpsDiagnostics = FrameMetricsLogger.activeFrames
+        val settingsSession = settingsFrameLoadMonitor.activeSession
         val section = if (isHomeFrame) FrameMetricsLogger.section else if (activityLabel == "Settings") "settings" else "other"
         val startupFrameNanos = startupFrameCaptureState.recordFrame(isHomeFrame) {
             metrics.getMetric(FrameMetrics.TOTAL_DURATION)
@@ -345,7 +346,7 @@ object PerfProbe {
         val fpsActive = fpsDiagnostics != null
         val startupMapActive = startupMapTrace.isCapturing()
         val startupStageActive = startupFrameNanos != null
-        val settingsResourceActive = settingsFrameLoadMonitor.isActive
+        val settingsResourceActive = settingsSession != 0L
         if (
             !PerformanceReportPolicy.shouldCaptureFrame(
                 perfActive = perfActive,
@@ -363,29 +364,31 @@ object PerfProbe {
             if (ns > 33_300_000L) startupMapFrameOver33++
             if (ns > 100_000_000L) startupMapFrameOver100++
         }
+        if (!perfActive && !fpsActive && !settingsResourceActive) return
+        val command = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION)
+        val swap = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
+        if (settingsResourceActive) {
+            settingsFrameLoadMonitor.record(ns, gpuApproxNanos(command, swap), settingsSession)
+        }
+        if (!perfActive && !fpsActive) return
+        val layout = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
+        val draw = metrics.getMetric(FrameMetrics.DRAW_DURATION)
+        val now = SystemClock.elapsedRealtimeNanos()
         fun record(collector: PerformanceFrameDiagnostics) {
             collector.record(
                 activity = activityLabel,
                 section = section,
-                observedAtMs = ((SystemClock.elapsedRealtimeNanos() - collector.startedAtNanos) / 1_000_000L).coerceAtLeast(0L),
+                observedAtMs = ((now - collector.startedAtNanos) / 1_000_000L).coerceAtLeast(0L),
                 durationNanos = ns,
                 droppedReports = droppedReports,
-                commandIssueNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
-                swapBuffersNanos = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION),
-                layoutMeasureNanos = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
-                drawNanos = metrics.getMetric(FrameMetrics.DRAW_DURATION)
+                commandIssueNanos = command,
+                swapBuffersNanos = swap,
+                layoutMeasureNanos = layout,
+                drawNanos = draw
             )
         }
         diagnostics?.let(::record)
         fpsDiagnostics?.let(::record)
-        if (settingsResourceActive) {
-            settingsFrameLoadMonitor.record(
-                frameDurationNanos = ns,
-                gpuApproxNanos = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
-                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
-            )
-        }
-
     }
 
     private fun observeLifecycle(owner: LifecycleOwner, label: String, window: Window) {
@@ -734,11 +737,12 @@ object PerfProbe {
         }
     }
 
-    private fun readDisplayRefreshRate(context: Context): Float = runCatching {
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.refreshRate
-    }.getOrDefault(60f)
+    internal fun readDisplayRefreshRate(context: Context): Float =
+        PerformanceReportPolicy.effectiveRefreshRate(runCatching {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.refreshRate
+        }.getOrNull())
 
     private fun readGcCount(): Long =
         runCatching { Debug.getRuntimeStat("art.gc.gc-count")?.toLong() ?: 0L }.getOrDefault(0L)

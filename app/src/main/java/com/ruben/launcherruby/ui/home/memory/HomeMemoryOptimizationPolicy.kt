@@ -19,6 +19,15 @@ internal data class ProcessSnapshot(
     val importance: Int
 )
 
+internal fun List<ProcessSnapshot>.distinctPackageNames(): Set<String> = buildSet {
+    for (process in this@distinctPackageNames) {
+        for (name in process.packageNames) {
+            val pkg = name.trim()
+            if (pkg.isNotEmpty()) add(pkg)
+        }
+    }
+}
+
 internal data class ApplicationSnapshot(
     val packageName: String,
     val isSystemApp: Boolean,
@@ -50,11 +59,8 @@ internal object HomeMemoryOptimizationPolicy {
         val protected = context.protectedPackages.normalized()
         val notifying = context.activeNotificationPackages.normalized()
         val packageNames = when (context.mode) {
-            MemoryDiscoveryMode.STRICT_PROCESS -> context.processes
-                .flatMapTo(linkedSetOf()) { it.packageNames }
-                .mapTo(linkedSetOf()) { it.trim() }
-                .filterTo(linkedSetOf()) { it.isNotBlank() }
-            MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> context.applications.keys.toCollection(linkedSetOf())
+            MemoryDiscoveryMode.STRICT_PROCESS -> context.processes.distinctPackageNames()
+            MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> context.applications.keys
         }
 
         val candidates = linkedSetOf<String>()
@@ -109,21 +115,23 @@ internal object HomeMemoryOptimizationPolicy {
         processes: List<ProcessSnapshot>,
         threshold: Int
     ): Boolean {
-        val matches = processes.filter { process ->
-            packageName in process.packageNames.map(String::trim)
+        var found = false
+        for (process in processes) {
+            if (process.packageNames.none { it.trim() == packageName }) continue
+            if (process.importance < threshold) return false
+            if (process.packageNames.any { it.isNotBlank() && it.trim() != packageName }) return false
+            found = true
         }
-        return matches.isNotEmpty() && matches.all { process ->
-            process.importance >= threshold &&
-                process.packageNames.mapTo(linkedSetOf(), String::trim)
-                    .count(String::isNotBlank) == 1
-        }
+        return found
     }
 
     private fun isStale(lastUsedEpochMs: Long?, nowEpochMs: Long, thresholdMs: Long): Boolean =
         lastUsedEpochMs == null || nowEpochMs - lastUsedEpochMs >= thresholdMs
 
-    private fun Iterable<String>.normalized(): Set<String> =
-        mapTo(hashSetOf(), String::trim).filterTo(hashSetOf(), String::isNotBlank)
+    private fun Set<String>.normalized(): Set<String> {
+        if (all { it.isNotEmpty() && it == it.trim() }) return this
+        return mapNotNullTo(hashSetOf()) { it.trim().ifEmpty { null } }
+    }
 
     private fun isVendorPackage(packageName: String): Boolean =
         packageName == "android" ||

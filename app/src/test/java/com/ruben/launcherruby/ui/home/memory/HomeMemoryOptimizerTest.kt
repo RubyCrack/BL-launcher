@@ -8,6 +8,76 @@ import org.junit.Test
 
 class HomeMemoryOptimizerTest {
 
+    @Test fun serviceStartedDuringUsageQueryIsProtectedWithoutExtraProcessScans() = runTest {
+        val pkg = "com.example.player"
+        val source = strictBackend(pkg)
+        var importance = 400
+        var scans = 0
+        var queries = 0
+        source.afterUsageRead = { if (++queries == 2) importance = 300 }
+        val backend = object : HomeMemoryOptimizationBackend by source {
+            override fun runningProcesses(): List<ProcessSnapshot> {
+                scans++
+                return listOf(ProcessSnapshot(listOf(pkg), importance))
+            }
+        }
+        HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(2, queries)
+        assertEquals(2, scans)
+        assertEquals(emptyList<String>(), source.requestedPackages)
+    }
+
+    @Test fun newlyVisibleProcessesKeepStrictChecksForTheRestOfTheRun() = runTest {
+        val first = "com.example.first"
+        val second = "com.example.second"
+        val backend = FakeMemoryOptimizationBackend(
+            processReads = mutableListOf(
+                emptyList(),
+                listOf(ProcessSnapshot(listOf(first), 400), ProcessSnapshot(listOf(second), 300)),
+                emptyList()
+            ),
+            applications = listOf(first, second).associateWith(::application),
+            lastUsed = mapOf(first to 1_000L, second to 1_000L)
+        )
+        HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(listOf(first), backend.requestedPackages)
+    }
+
+    @Test fun notificationAppearingDuringDynamicProtectionLookupBlocksCleanup() = runTest {
+        val pkg = "com.example.player"
+        val backend = staleLimitedBackend(pkg)
+        var reads = 0
+        HomeMemoryOptimizer(backend).optimize({
+            if (++reads == 2) backend.notificationPackages = setOf(pkg)
+            emptySet()
+        }, "5m")
+        assertEquals(2, reads)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun revokingNotificationAccessDuringProtectionLookupStopsLimitedMode() = runTest {
+        val backend = staleLimitedBackend("com.example.player")
+        var reads = 0
+        val result = HomeMemoryOptimizer(backend).optimize({
+            if (++reads == 2) backend.hasNotificationAccess = false
+            emptySet()
+        }, "5m")
+        assertEquals(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, result.status)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun failedOrSkippedRequestsDoNotClaimUnrelatedFreeMemory() = runTest {
+        for (fail in listOf(false, true)) {
+            val pkg = "com.example.old"
+            val backend = staleLimitedBackend(pkg)
+            backend.memoryReadings = listOf(100L, 160L)
+            if (fail) backend.failingPackages = setOf(pkg) else backend.notificationPackages = setOf(pkg)
+            val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+            assertEquals(0, result.requestedPackageCount)
+            assertEquals(0L, result.reclaimedBytes)
+        }
+    }
+
     @Test fun carPlaySpotifyAndObdHostSurviveWithNoVisibleMusicSessionOrNotifications() = runTest {
         val packages = listOf(LAUNCHER_PACKAGE, "com.spotify.music", "com.spotify.lite", "com.zjinnova.zlink", "stale.app")
         for (strict in listOf(false, true)) {
@@ -36,6 +106,41 @@ class HomeMemoryOptimizerTest {
         assertEquals(HomeMemoryOptimizationStatus.LOCAL_ONLY, result.status)
         assertEquals(0, result.requestedPackageCount)
         assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
+    @Test fun strictDiscoveryLooksUpEachNonblankPackageOnlyOnce() = runTest {
+        val pkg = "com.example.cached"
+        val source = strictBackend(pkg)
+        val calls = mutableListOf<String>()
+        val backend = object : HomeMemoryOptimizationBackend by source {
+            override fun runningProcesses() = listOf(ProcessSnapshot(listOf("  ", " $pkg ", pkg), 400))
+            override fun application(packageName: String): ApplicationSnapshot? {
+                calls += packageName
+                return source.application(packageName)
+            }
+        }
+        HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(listOf(pkg), calls)
+        assertEquals(listOf(pkg), source.requestedPackages)
+    }
+
+    @Test fun cancellationDuringProtectionStopsTheFinalProcessScanAndCleanup() = runTest {
+        val source = strictBackend("com.example.cached")
+        var scans = 0
+        var protections = 0
+        val backend = object : HomeMemoryOptimizationBackend by source {
+            override fun runningProcesses() = source.runningProcesses().also { scans++ }
+        }
+        val job = launch {
+            HomeMemoryOptimizer(backend).optimize({
+                if (++protections == 2) cancel()
+                emptySet()
+            }, "5m")
+        }
+        job.join()
+        assertEquals(true, job.isCancelled)
+        assertEquals(1, scans)
+        assertEquals(emptyList<String>(), source.requestedPackages)
     }
 
     @Test fun missingUsageAccessStopsBeforeThirdPartyRequests() = runTest {
@@ -141,9 +246,9 @@ class HomeMemoryOptimizerTest {
 
     @Test fun dynamicProtectionIsReadBeforeEveryRequest() = runTest {
         val backend = staleLimitedBackend("com.example.first", "com.example.second")
-        var protected = emptySet<String>()
-        backend.afterRequest = { protected = setOf("com.example.second") }
-        HomeMemoryOptimizer(backend).optimize({ protected }, "1h")
+        var protectedApps = emptySet<String>()
+        backend.afterRequest = { protectedApps = setOf("com.example.second") }
+        HomeMemoryOptimizer(backend).optimize({ protectedApps }, "1h")
         assertEquals(listOf("com.example.first"), backend.requestedPackages)
     }
 
@@ -463,7 +568,7 @@ class HomeMemoryOptimizerTest {
         private val applications: Map<String, ApplicationSnapshot> = emptyMap(),
         var lastUsed: Map<String, Long> = emptyMap(),
         var hasUsageAccess: Boolean = true,
-        private val hasNotificationAccess: Boolean = true
+        var hasNotificationAccess: Boolean = true
     ) : HomeMemoryOptimizationBackend {
         val requestedPackages = mutableListOf<String>()
         var notificationPackages: Set<String> = emptySet()

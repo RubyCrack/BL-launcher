@@ -80,14 +80,11 @@ internal object HomeMemoryOptimizationFeedback {
         }
         val reclaimedMb = result.reclaimedBytes / BYTES_PER_MB
         return when {
-            reclaimedMb > 0L && availMb > 0L ->
-                "$reqStr · +$reclaimedMb MB liberados ($availMb MB libres)"
-            reclaimedMb > 0L ->
-                "$reqStr · +$reclaimedMb MB liberados"
-            availMb > 0L ->
+            availMb == 0L -> reqStr
+            reclaimedMb > 0L -> "$reqStr · $availMb MB libres (+$reclaimedMb MB)"
+            result.memoryBeforeBytes == result.memoryAfterBytes ->
                 "$reqStr · $availMb MB libres (sin cambios)"
-            else ->
-                reqStr
+            else -> "$reqStr · $availMb MB libres"
         }
     }
 }

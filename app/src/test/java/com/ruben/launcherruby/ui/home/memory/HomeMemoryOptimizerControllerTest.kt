@@ -20,8 +20,8 @@ class HomeMemoryOptimizerControllerTest {
         val protectedSnapshots = mutableListOf<Set<String>>()
         val feedback = mutableListOf<String>()
         val controller = controller(
-            optimize = { protected ->
-                protectedSnapshots += protected()
+            optimize = { readProtected ->
+                protectedSnapshots += readProtected()
                 releaseOptimization.await()
                 HomeMemoryOptimizationResult(1, 0L)
             },
@@ -42,8 +42,8 @@ class HomeMemoryOptimizerControllerTest {
         var activeMusic = "music.first"
         val protectedSnapshots = mutableListOf<Set<String>>()
         val controller = controller(
-            optimize = { protected ->
-                protectedSnapshots += protected()
+            optimize = { readProtected ->
+                protectedSnapshots += readProtected()
                 HomeMemoryOptimizationResult(0, 0L)
             },
             protectedPackages = { setOf("launcher", activeMusic) },
@@ -64,13 +64,28 @@ class HomeMemoryOptimizerControllerTest {
     }
 
     @Test
+    fun missingBaselineOrFallingAvailableMemoryDoesNotClaimUnchangedMemory() {
+        for (beforeMb in listOf(0L, 130L)) {
+            val result = HomeMemoryOptimizationResult(
+                requestedPackageCount = 1,
+                reclaimedBytes = 0L,
+                memoryBeforeBytes = beforeMb * BYTES_PER_MB,
+                memoryAfterBytes = 100L * BYTES_PER_MB
+            )
+            assertEquals("1 solicitud de detención enviada · 100 MB libres",
+                HomeMemoryOptimizationFeedback.message(result))
+        }
+    }
+
+    @Test
     fun feedbackReportsOnlyPositiveMeasuredMemory() {
         assertEquals(
-            "2 solicitudes de detención enviadas · +3 MB liberados (100 MB libres)",
+            "2 solicitudes de detención enviadas · 100 MB libres (+3 MB)",
             HomeMemoryOptimizationFeedback.message(
                 HomeMemoryOptimizationResult(
                     requestedPackageCount = 2,
                     reclaimedBytes = 3L * BYTES_PER_MB,
+                    memoryBeforeBytes = 97L * BYTES_PER_MB,
                     failedRequestCount = 0,
                     memoryAfterBytes = 100L * BYTES_PER_MB
                 )
@@ -82,6 +97,7 @@ class HomeMemoryOptimizerControllerTest {
                 HomeMemoryOptimizationResult(
                     requestedPackageCount = 2,
                     reclaimedBytes = 0L,
+                    memoryBeforeBytes = 100L * BYTES_PER_MB,
                     failedRequestCount = 0,
                     memoryAfterBytes = 100L * BYTES_PER_MB
                 )
@@ -269,7 +285,7 @@ class HomeMemoryOptimizerControllerTest {
     ) = HomeMemoryOptimizerController(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         dispatcher = Dispatchers.Unconfined,
-        optimizeAction = { protected, _ -> optimize(protected) },
+        optimizeAction = { readProtected, _ -> optimize(readProtected) },
         protectedPackages = protectedPackages,
         feedback = feedback
     )

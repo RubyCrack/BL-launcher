@@ -39,8 +39,11 @@ internal object PerformanceFrameReport {
                 "dropped=${stats.droppedFrames}")
             appendLine("WINDOW_PERCENTILES p50=${format(stats.p50Ms)}ms p90=${format(stats.p90Ms)}ms " +
                 "p99=${format(stats.p99Ms)}ms worst=${format(stats.worstMs)}ms")
-            appendLine("WINDOW_STAGES avgLayout=${format(stats.avgLayoutMeasureMs)}ms " +
-                "avgDraw=${format(stats.avgDrawMs)}ms avgGpuApprox=${format(stats.avgGpuMs)}ms")
+            if (stats.worstMs >= FrameStatsAccumulator.HISTOGRAM_LIMIT_MS) {
+                appendLine(FrameStatsAccumulator.HISTOGRAM_NOTE)
+            }
+            appendLine("WINDOW_STAGES avgLayout=${stageMs(stats.avgLayoutMeasureMs)} " +
+                "avgDraw=${stageMs(stats.avgDrawMs)} avgGpuApprox=${stageMs(stats.avgGpuMs)}")
         }
         appendLine("FRAME_CALLBACK_REPORTS_DROPPED count=${snapshot.callbackReportsDropped} " +
             "note=missing_metric_reports_not_display_frames")
@@ -65,6 +68,7 @@ internal object PerformanceFrameReport {
     }.lines()
 
     private fun ms(nanos: Long) = String.format(Locale.US, "%.1fms", nanos / 1_000_000.0)
+    private fun stageMs(value: Double) = if (value.isFinite()) "${format(value)}ms" else "n/a"
     private fun format(value: Double): String =
         if (value.isFinite()) String.format(Locale.US, "%.2f", value) else "n/a"
     private fun measuredStageMs(nanos: Long): String =
